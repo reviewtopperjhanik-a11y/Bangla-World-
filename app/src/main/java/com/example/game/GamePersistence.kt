@@ -1,0 +1,120 @@
+package com.example.game
+
+import android.content.Context
+
+class GamePersistence(context: Context) {
+  private val prefs = context.getSharedPreferences("bangla_world_save_v1", Context.MODE_PRIVATE)
+
+  fun loadState(): SavedProgress {
+    val taka = prefs.getInt("taka", 500)
+    val coins = prefs.getInt("coins", 50)
+    val gems = prefs.getInt("gems", 10)
+    val xp = prefs.getInt("xp", 0)
+    val level = prefs.getInt("level", 1)
+    val speedLevel = prefs.getInt("vehicle_speed_level", 1).coerceIn(1, 3)
+    val lastDailyDay = prefs.getLong("last_daily_day", -1L)
+    val dailyStreak = prefs.getInt("daily_streak", 0)
+
+    val vehicles =
+      prefs.getStringSet("unlocked_vehicles", null)
+        ?.mapNotNull { runCatching { VehicleType.valueOf(it) }.getOrNull() }
+        ?.toSet()
+        ?: setOf(VehicleType.BICYCLE, VehicleType.RICKSHAW)
+
+    val outfits =
+      prefs.getStringSet("unlocked_outfits", null)
+        ?.mapNotNull { runCatching { OutfitType.valueOf(it) }.getOrNull() }
+        ?.toSet()
+        ?: setOf(OutfitType.CASUAL)
+
+    val equippedOutfit =
+      prefs.getString("equipped_outfit", OutfitType.CASUAL.name)
+        ?.let { runCatching { OutfitType.valueOf(it) }.getOrNull() }
+        ?: OutfitType.CASUAL
+
+    val zones =
+      prefs.getStringSet("unlocked_zones", null)
+        ?.mapNotNull { runCatching { WorldZone.valueOf(it) }.getOrNull() }
+        ?.toSet()
+        ?: setOf(WorldZone.DHAKA)
+
+    val ownedProperties = prefs.getStringSet("owned_properties", emptySet()) ?: emptySet()
+    val completedMissions = prefs.getStringSet("completed_missions", emptySet()) ?: emptySet()
+    val discoveredLandmarks = prefs.getStringSet("discovered_landmarks", emptySet()) ?: emptySet()
+    val claimedAchievements = prefs.getStringSet("claimed_achievements", emptySet()) ?: emptySet()
+    val graphics =
+      prefs.getString("graphics", GraphicsQuality.MEDIUM.name)
+        ?.let { runCatching { GraphicsQuality.valueOf(it) }.getOrNull() }
+        ?: GraphicsQuality.MEDIUM
+    val sound = prefs.getBoolean("sound", true)
+    val repo = prefs.getString("github_repo", "bangla-world/bangla-world-apk") ?: "bangla-world/bangla-world-apk"
+
+    return SavedProgress(
+      taka = taka,
+      coins = coins,
+      gems = gems,
+      xp = xp,
+      level = level,
+      vehicleSpeedLevel = speedLevel,
+      lastDailyDay = lastDailyDay,
+      dailyStreak = dailyStreak,
+      unlockedVehicles = vehicles,
+      unlockedOutfits = outfits,
+      equippedOutfit = equippedOutfit,
+      ownedProperties = ownedProperties,
+      unlockedZones = zones,
+      completedMissionIds = completedMissions,
+      discoveredLandmarkIds = discoveredLandmarks,
+      claimedAchievementIds = claimedAchievements,
+      graphicsQuality = graphics,
+      soundEnabled = sound,
+      githubRepo = repo,
+    )
+  }
+
+  fun saveState(state: GameUiState, lastDailyDay: Long) {
+    prefs.edit()
+      .putInt("taka", state.taka)
+      .putInt("coins", state.coins)
+      .putInt("gems", state.gems)
+      .putInt("xp", state.xp)
+      .putInt("level", state.level)
+      .putInt("vehicle_speed_level", state.vehicleSpeedLevel)
+      .putLong("last_daily_day", lastDailyDay)
+      .putInt("daily_streak", state.dailyStreak)
+      .putStringSet("unlocked_vehicles", state.unlockedVehicles.map { it.name }.toSet())
+      .putStringSet("unlocked_outfits", state.unlockedOutfits.map { it.name }.toSet())
+      .putString("equipped_outfit", state.equippedOutfit.name)
+      .putStringSet("owned_properties", state.ownedProperties)
+      .putStringSet("unlocked_zones", state.unlockedZones.map { it.name }.toSet())
+      .putStringSet("completed_missions", state.completedMissionIds)
+      .putStringSet("discovered_landmarks", state.discoveredLandmarkIds)
+      .putStringSet("claimed_achievements", state.claimedAchievementIds)
+      .putString("graphics", state.graphicsQuality.name)
+      .putBoolean("sound", state.soundEnabled)
+      .putString("github_repo", state.githubRepo)
+      .apply()
+  }
+}
+
+data class SavedProgress(
+  val taka: Int,
+  val coins: Int,
+  val gems: Int,
+  val xp: Int,
+  val level: Int,
+  val vehicleSpeedLevel: Int,
+  val lastDailyDay: Long,
+  val dailyStreak: Int,
+  val unlockedVehicles: Set<VehicleType>,
+  val unlockedOutfits: Set<OutfitType>,
+  val equippedOutfit: OutfitType,
+  val ownedProperties: Set<String>,
+  val unlockedZones: Set<WorldZone>,
+  val completedMissionIds: Set<String>,
+  val discoveredLandmarkIds: Set<String>,
+  val claimedAchievementIds: Set<String>,
+  val graphicsQuality: GraphicsQuality,
+  val soundEnabled: Boolean,
+  val githubRepo: String,
+)

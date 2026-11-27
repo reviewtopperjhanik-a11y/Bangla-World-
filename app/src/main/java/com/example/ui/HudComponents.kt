@@ -1,0 +1,493 @@
+package com.example.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Coffee
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.game.BanglaWorldCatalog
+import com.example.game.GameUiState
+import com.example.ui.theme.BanglaCrimson
+import com.example.ui.theme.BanglaEmerald
+import com.example.ui.theme.BanglaGold
+import com.example.ui.theme.HudBorder
+import com.example.ui.theme.HudSurfaceDark
+import com.example.ui.theme.HudTextPrimary
+import com.example.ui.theme.HudTextSecondary
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+@Composable
+fun BangladeshMinimap(
+  state: GameUiState,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    modifier = modifier.size(116.dp).testTag("minimap_card"),
+    shape = RoundedCornerShape(18.dp),
+    color = HudSurfaceDark,
+    border = androidx.compose.foundation.BorderStroke(1.5.dp, HudBorder),
+  ) {
+    Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+
+        fun toMapX(worldX: Float): Float = ((worldX + 155f) / 385f).coerceIn(0.04f, 0.96f) * w
+        fun toMapY(worldZ: Float): Float = ((worldZ + 175f) / 410f).coerceIn(0.04f, 0.96f) * h
+
+        // Stylized Bangladesh-like terrain silhouette inside radar
+        val bdPath = Path().apply {
+          moveTo(w * 0.25f, h * 0.08f)
+          lineTo(w * 0.65f, h * 0.12f)
+          lineTo(w * 0.85f, h * 0.35f)
+          lineTo(w * 0.78f, h * 0.65f)
+          lineTo(w * 0.88f, h * 0.92f)
+          lineTo(w * 0.72f, h * 0.88f)
+          lineTo(w * 0.45f, h * 0.84f)
+          lineTo(w * 0.16f, h * 0.80f)
+          lineTo(w * 0.18f, h * 0.45f)
+          close()
+        }
+        drawPath(bdPath, color = Color(0xFF1A4331))
+        drawPath(bdPath, color = BanglaEmerald.copy(alpha = 0.7f), style = Stroke(width = 2f))
+
+        // River line (Buriganga/Padma)
+        drawLine(
+          color = Color(0xFF2196F3).copy(alpha = 0.55f),
+          start = Offset(w * 0.08f, h * 0.66f),
+          end = Offset(w * 0.70f, h * 0.70f),
+          strokeWidth = 5f,
+        )
+
+        // Landmarks
+        for (lm in BanglaWorldCatalog.landmarks) {
+          val lx = toMapX(lm.x)
+          val ly = toMapY(lm.z)
+          val discovered = state.discoveredLandmarkIds.contains(lm.id)
+          drawCircle(
+            color = if (discovered) BanglaGold else Color.White.copy(alpha = 0.45f),
+            radius = if (discovered) 3.2f else 2.2f,
+            center = Offset(lx, ly),
+          )
+        }
+
+        val px = toMapX(state.playerX)
+        val py = toMapY(state.playerZ)
+
+        // Active Mission Target line & marker
+        state.activeMission?.let { m ->
+          val tx = toMapX(if (!state.missionPickedUp) m.pickupX else m.dropX)
+          val ty = toMapY(if (!state.missionPickedUp) m.pickupZ else m.dropZ)
+          val targetColor = if (!state.missionPickedUp) Color(0xFF4ADE80) else BanglaCrimson
+          drawLine(
+            color = targetColor.copy(alpha = 0.8f),
+            start = Offset(px, py),
+            end = Offset(tx, ty),
+            strokeWidth = 2.5f,
+            cap = StrokeCap.Round,
+          )
+          drawCircle(color = targetColor, radius = 6f, center = Offset(tx, ty))
+          drawCircle(color = Color.White, radius = 2.5f, center = Offset(tx, ty))
+        }
+
+        // Player arrow
+        val dirX = sin(state.playerYawRad)
+        val dirY = cos(state.playerYawRad)
+        drawCircle(color = Color.White, radius = 5.5f, center = Offset(px, py))
+        drawLine(
+          color = BanglaCrimson,
+          start = Offset(px, py),
+          end = Offset(px + dirX * 9f, py + dirY * 9f),
+          strokeWidth = 3f,
+          cap = StrokeCap.Round,
+        )
+      }
+      Text(
+        text = state.currentZone.titleBn,
+        style = MaterialTheme.typography.labelSmall,
+        color = HudTextPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .background(Color(0x99000000), RoundedCornerShape(6.dp))
+          .padding(horizontal = 5.dp, vertical = 1.dp),
+      )
+    }
+  }
+}
+
+@Composable
+fun VirtualJoystick(
+  onMove: (Float, Float) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var knobOffset by remember { mutableStateOf(Offset.Zero) }
+  val maxRadiusPx = 115f
+
+  Box(
+    modifier = modifier
+      .size(132.dp)
+      .clip(CircleShape)
+      .background(HudSurfaceDark)
+      .border(1.5.dp, HudBorder, CircleShape)
+      .testTag("virtual_joystick")
+      .pointerInput(Unit) {
+        detectDragGestures(
+          onDragEnd = {
+            knobOffset = Offset.Zero
+            onMove(0f, 0f)
+          },
+          onDragCancel = {
+            knobOffset = Offset.Zero
+            onMove(0f, 0f)
+          },
+          onDrag = { change, dragAmount ->
+            change.consume()
+            val candidate = knobOffset + dragAmount
+            val dist = hypot(candidate.x, candidate.y)
+            val clamped =
+              if (dist > maxRadiusPx) {
+                Offset(candidate.x / dist * maxRadiusPx, candidate.y / dist * maxRadiusPx)
+              } else {
+                candidate
+              }
+            knobOffset = clamped
+            onMove(clamped.x / maxRadiusPx, clamped.y / maxRadiusPx)
+          },
+        )
+      },
+    contentAlignment = Alignment.Center,
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val center = Offset(size.width / 2f, size.height / 2f)
+      drawCircle(color = Color.White.copy(alpha = 0.08f), radius = size.minDimension * 0.35f, center = center)
+      drawCircle(
+        color = BanglaEmerald.copy(alpha = 0.9f),
+        radius = 24.dp.toPx(),
+        center = center + knobOffset,
+      )
+      drawCircle(
+        color = Color.White.copy(alpha = 0.85f),
+        radius = 24.dp.toPx(),
+        center = center + knobOffset,
+        style = Stroke(width = 2.dp.toPx()),
+      )
+    }
+  }
+}
+
+@Composable
+fun GameActionCluster(
+  state: GameUiState,
+  onEnterExit: () -> Unit,
+  onHorn: () -> Unit,
+  onJump: () -> Unit,
+  onThrottle: (Float) -> Unit,
+  onNitroBoost: (Boolean) -> Unit,
+  onAscend: (Float) -> Unit,
+  onDrinkTea: () -> Unit,
+  onRefuel: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier,
+    horizontalAlignment = Alignment.End,
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    // Context interact prompts (Tong Stall / Fuel Pump)
+    if (state.nearTongStall && state.currentVehicle == null) {
+      Button(
+        onClick = onDrinkTea,
+        colors = ButtonDefaults.buttonColors(containerColor = BanglaGold, contentColor = Color(0xFF1F1600)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.height(48.dp).testTag("tong_tea_button"),
+      ) {
+        Icon(Icons.Default.Coffee, contentDescription = "টং চা", modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("চা খান (৳২০)", fontWeight = FontWeight.Bold)
+      }
+    }
+
+    if (state.nearFuelPump && state.currentVehicle?.usesFuel == true) {
+      Button(
+        onClick = onRefuel,
+        colors = ButtonDefaults.buttonColors(containerColor = BanglaEmerald),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.height(48.dp).testTag("refuel_button"),
+      ) {
+        Icon(Icons.Default.LocalGasStation, contentDescription = "তেল রিফিল", modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("তেল নিন (৳৮০)", fontWeight = FontWeight.Bold)
+      }
+    }
+
+    // Aircraft Up / Down buttons
+    if (state.currentVehicle?.isAircraft == true) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HoldActionCircleButton(
+          label = "উড়ুন",
+          icon = Icons.Default.ArrowUpward,
+          color = BanglaEmerald,
+          testTag = "ascend_button",
+          onPressChange = { pressed -> onAscend(if (pressed) 1f else 0f) },
+        )
+        HoldActionCircleButton(
+          label = "নামান",
+          icon = Icons.Default.ArrowDownward,
+          color = BanglaCrimson,
+          testTag = "descend_button",
+          onPressChange = { pressed -> onAscend(if (pressed) -1f else 0f) },
+        )
+      }
+    }
+
+    // Enter / Exit / Metro button + Horn
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+      val enterLabel = when {
+        state.ridingMetro -> "মেট্রো থেকে নামুন"
+        state.currentVehicle != null -> "নামুন"
+        state.nearMetroStation -> "মেট্রোতে উঠুন"
+        state.nearbyVehicle != null -> "${state.nearbyVehicle.titleBn} চালান"
+        else -> null
+      }
+      if (enterLabel != null) {
+        Button(
+          onClick = onEnterExit,
+          colors = ButtonDefaults.buttonColors(
+            containerColor = if (state.currentVehicle != null || state.ridingMetro) BanglaCrimson else BanglaEmerald,
+          ),
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.height(50.dp).testTag("enter_exit_button"),
+        ) {
+          Icon(Icons.Default.DirectionsCar, contentDescription = enterLabel, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(enterLabel, fontWeight = FontWeight.Bold)
+        }
+      }
+
+      Surface(
+        onClick = onHorn,
+        shape = CircleShape,
+        color = HudSurfaceDark,
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, BanglaGold.copy(alpha = 0.7f)),
+        modifier = Modifier.size(54.dp).testTag("horn_button"),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(Icons.Default.NotificationsActive, contentDescription = "হর্ন বা বেল", tint = BanglaGold)
+        }
+      }
+    }
+
+    // Driving Pedals (Brake + Turbo + Gas) OR Foot Jump
+    if (state.currentVehicle != null) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HoldActionCircleButton(
+          label = "ব্রেক",
+          icon = Icons.Default.ArrowDownward,
+          color = BanglaCrimson,
+          testTag = "brake_button",
+          onPressChange = { pressed -> onThrottle(if (pressed) -0.8f else 0f) },
+        )
+        HoldActionCircleButton(
+          label = "বুস্ট",
+          icon = Icons.Default.Bolt,
+          color = BanglaGold,
+          testTag = "nitro_button",
+          onPressChange = onNitroBoost,
+        )
+        HoldActionCircleButton(
+          label = "গতি",
+          icon = Icons.Default.ArrowUpward,
+          color = BanglaEmerald,
+          testTag = "gas_button",
+          onPressChange = { pressed -> onThrottle(if (pressed) 1f else 0f) },
+        )
+      }
+    } else if (!state.ridingMetro) {
+      Surface(
+        onClick = onJump,
+        shape = CircleShape,
+        color = BanglaEmerald,
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)),
+        modifier = Modifier.size(62.dp).testTag("jump_button"),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Text("লাফ", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun HoldActionCircleButton(
+  label: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  color: Color,
+  testTag: String,
+  onPressChange: (Boolean) -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = color.copy(alpha = 0.9f),
+    border = androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = 0.6f)),
+    modifier = Modifier
+      .size(width = 66.dp, height = 58.dp)
+      .testTag(testTag)
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent()
+            val anyDown = event.changes.any { it.pressed }
+            onPressChange(anyDown)
+          }
+        }
+      },
+  ) {
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(20.dp))
+      Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+    }
+  }
+}
+
+@Composable
+fun WelcomeSplashOverlay(
+  onStartGame: () -> Unit,
+  onOpenUpdater: () -> Unit,
+) {
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(
+        Brush.verticalGradient(
+          listOf(Color(0xCC06281B), Color(0x990A1410), Color(0xE6071A12))
+        )
+      )
+      .padding(horizontal = 24.dp, vertical = 14.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Surface(
+      shape = RoundedCornerShape(24.dp),
+      color = HudSurfaceDark,
+      border = androidx.compose.foundation.BorderStroke(1.5.dp, BanglaEmerald.copy(alpha = 0.7f)),
+      modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+    ) {
+      Column(
+        modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(52.dp)
+              .clip(CircleShape)
+              .background(Brush.radialGradient(listOf(BanglaCrimson, Color(0xFF991B26)))),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(Icons.Default.SportsEsports, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+          }
+          Column {
+            Text(
+              text = "বাংলা ওয়ার্ল্ড",
+              style = MaterialTheme.typography.headlineSmall,
+              color = Color.White,
+            )
+            Text(
+              text = "মিনি ওপেন ওয়ার্ল্ড বাংলাদেশ • ৩ডি এডিশন",
+              style = MaterialTheme.typography.bodyMedium,
+              color = BanglaGold,
+            )
+          }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text = "ঢাকা থেকে শুরু করুন—রাজশাহী, বগুড়া, রংপুর, বাগেরহাট, চট্টগ্রাম, সিলেট, বান্দরবান ও কক্সবাজারসহ পুরো বাংলাদেশে রিকশা, সাইকেল, সিএনজি, মেট্রো ও হেলিকপ্টারে ঘুরে বেড়ান!",
+          style = MaterialTheme.typography.bodyMedium,
+          color = HudTextSecondary,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Button(
+            onClick = onStartGame,
+            colors = ButtonDefaults.buttonColors(containerColor = BanglaEmerald),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.weight(1.4f).height(48.dp).testTag("start_game_button"),
+          ) {
+            Icon(Icons.Default.PlayArrow, contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text("খেলা শুরু করুন (Play)", style = MaterialTheme.typography.titleMedium)
+          }
+          Button(
+            onClick = onOpenUpdater,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F2F28)),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.weight(1f).height(48.dp).testTag("splash_updater_button"),
+          ) {
+            Text("আপডেটার ও সেটিংস", color = HudTextPrimary, maxLines = 1)
+          }
+        }
+      }
+    }
+  }
+}

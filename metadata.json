@@ -1,0 +1,6 @@
+{
+  "name": "Bangla World",
+  "description": "Stylized low-poly 3D open-world game across Dhaka and Bangladesh landmarks with rickshaws, cycles, metro rail, missions, and GitHub release updater.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,680 @@
+package com.example.game
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.engine.BanglaWorldRenderer
+import com.example.engine.EngineCommand
+import com.example.engine.EngineTelemetry
+import com.example.engine.MissionProgressEvent
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class GameViewModel(application: Application) : AndroidViewModel(application) {
+  private val persistence = GamePersistence(application)
+  private val sound = SoundEngine()
+  private val updater = GitHubUpdater()
+
+  private val _uiState = MutableStateFlow(GameUiState())
+  val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
+
+  private var lastDailyDay: Long = -1L
+  val renderer: BanglaWorldRenderer
+
+  init {
+    val saved = persistence.loadState()
+    sound.enabled = saved.soundEnabled
+    lastDailyDay = saved.lastDailyDay
+    val todayDay = currentEpochDay()
+    val dailyAvailable = saved.lastDailyDay < todayDay
+
+    _uiState.update {
+      it.copy(
+        taka = saved.taka,
+        coins = saved.coins,
+        gems = saved.gems,
+        xp = saved.xp,
+        level = saved.level,
+        vehicleSpeedLevel = saved.vehicleSpeedLevel,
+        dailyClaimAvailable = dailyAvailable,
+        dailyStreak = saved.dailyStreak,
+        unlockedVehicles = saved.unlockedVehicles,
+        unlockedOutfits = saved.unlockedOutfits,
+        equippedOutfit = saved.equippedOutfit,
+        ownedProperties = saved.ownedProperties,
+        unlockedZones = saved.unlockedZones,
+        completedMissionIds = saved.completedMissionIds,
+        discoveredLandmarkIds = saved.discoveredLandmarkIds,
+        claimedAchievementIds = saved.claimedAchievementIds,
+        graphicsQuality = saved.graphicsQuality,
+        soundEnabled = saved.soundEnabled,
+        githubRepo = saved.githubRepo,
+      )
+    }
+
+    renderer = BanglaWorldRenderer { telemetry ->
+      handleTelemetry(telemetry)
+    }
+    syncRendererFromState(_uiState.value)
+
+    // Mission timer loop (1s tick)
+    viewModelScope.launch {
+      while (true) {
+        delay(1000L)
+        val curr = _uiState.value
+        val active = curr.activeMission
+        if (active != null && !curr.showWelcomeOverlay && curr.activeModal == HudModal.NONE) {
+          val nextSec = curr.missionTimeLeftSec - 1
+          if (nextSec <= 0) {
+            _uiState.update {
+              it.copy(
+                activeMission = null,
+                missionPickedUp = false,
+                missionTimeLeftSec = 0,
+                toastMessage = "সময় শেষ! মিশনটি আবার চেষ্টা করুন।",
+              )
+            }
+            renderer.activeMission = null
+            renderer.missionPickedUp = false
+          } else {
+            _uiState.update { it.copy(missionTimeLeftSec = nextSec) }
+          }
+        }
+      }
+    }
+
+    // Passive Property Rent Collection Loop (every 25 seconds while active)
+    viewModelScope.launch {
+      while (true) {
+        delay(25_000L)
+        val curr = _uiState.value
+        val rent = curr.totalPassiveRentPerTick
+        if (rent > 0 && !curr.showWelcomeOverlay) {
+          _uiState.update { state ->
+            val updated = state.copy(
+              taka = state.taka + rent,
+              toastMessage = if (state.toastMessage == null) "বাড়ি ভাড়া আয়: +৳$rent" else state.toastMessage,
+            )
+            persistence.saveState(updated, lastDailyDay)
+            updated
+          }
+        }
+      }
+    }
+  }
+
+  private fun currentEpochDay(): Long = System.currentTimeMillis() / 86_400_000L
+
+  private fun syncRendererFromState(state: GameUiState) {
+    renderer.graphicsQuality = state.graphicsQuality
+    renderer.equippedOutfit = state.equippedOutfit
+    renderer.unlockedZones = state.unlockedZones
+    renderer.ownedProperties = state.ownedProperties
+    renderer.vehicleSpeedLevel = state.vehicleSpeedLevel
+    renderer.weatherMode = state.weather
+    renderer.autoDayNight = state.autoDayNight
+    renderer.timeOfDayHours = state.timeOfDayHours
+    renderer.activeMission = state.activeMission
+    renderer.missionPickedUp = state.missionPickedUp
+  }
+
+  private fun applyXpGain(
+    currXp: Int,
+    currLevel: Int,
+    gainedXp: Int,
+  ): Triple<Int, Int, Int> {
+    var xp = currXp + gainedXp
+    var lvl = currLevel
+    var levelUps = 0
+    while (xp >= lvl * 150) {
+      xp -= lvl * 150
+      lvl++
+      levelUps++
+    }
+    return Triple(xp, lvl, levelUps)
+  }
+
+  private fun handleTelemetry(t: EngineTelemetry) {
+    _uiState.update { curr ->
+      var nextTaka = curr.taka
+      var nextCoins = curr.coins
+      var nextGems = curr.gems
+      var gainedXp = 0
+      var nextCompleted = curr.completedMissionIds
+      var nextDiscovered = curr.discoveredLandmarkIds
+      var nextMission = curr.activeMission
+      var nextPickedUp = curr.missionPickedUp
+      var nextTimeLeft = curr.missionTimeLeftSec
+      var nextToast = curr.toastMessage
+
+      val nextStamina = (curr.stamina + t.staminaDelta).coerceIn(0f, 100f)
+      val nextFuel = (curr.fuel + t.fuelDelta).coerceIn(0f, 100f)
+      renderer.stamina = nextStamina
+      renderer.fuel = nextFuel
+
+      // Collectible Coins & Gems picked up in 3D world
+      if (t.collectedCoins > 0 || t.collectedGems > 0) {
+        val cEarned = t.collectedCoins * 10
+        nextCoins += cEarned
+        nextGems += t.collectedGems
+        gainedXp += t.collectedCoins * 5 + t.collectedGems * 15
+        sound.playCoinOrMissionComplete()
+        nextToast = when {
+          t.collectedGems > 0 && t.collectedCoins > 0 -> "+$cEarned কয়েন ও +${t.collectedGems} জেমস সংগ্রহ!"
+          t.collectedGems > 0 -> "+${t.collectedGems} জেমস পাওয়া গেছে!"
+          else -> "+$cEarned কয়েন সংগ্রহ হয়েছে!"
+        }
+      }
+
+      // Landmark discovery bonus!
+      if (t.nearestLandmarkId != null && !nextDiscovered.contains(t.nearestLandmarkId)) {
+        nextDiscovered = nextDiscovered + t.nearestLandmarkId
+        nextTaka += 150
+        nextCoins += 10
+        nextGems += 1
+        gainedXp += 35
+        sound.playCoinOrMissionComplete()
+        nextToast = "নতুন জায়গা: ${t.nearestLandmarkName}! (+৳১৫০, +১০ কয়েন, +১ জেম)"
+      }
+
+      // Mission progress events
+      if (t.missionEvent == MissionProgressEvent.PICKED_UP && nextMission != null) {
+        nextPickedUp = true
+        sound.playRickshawBell()
+        nextToast = "প্যাসেঞ্জার/পার্সেল নেওয়া হয়েছে! লাল মার্কারের দিকে যান।"
+      } else if (t.missionEvent == MissionProgressEvent.COMPLETED && nextMission != null) {
+        nextTaka += nextMission.rewardTaka
+        nextCoins += nextMission.rewardCoins
+        nextGems += nextMission.rewardGems
+        gainedXp += 60
+        nextCompleted = nextCompleted + nextMission.id
+        sound.playCoinOrMissionComplete()
+        nextToast = "মিশন সফল: ${nextMission.titleBn}! (+৳${nextMission.rewardTaka}, +${nextMission.rewardCoins} কয়েন, +${nextMission.rewardGems} জেমস)"
+        nextMission = null
+        nextPickedUp = false
+        nextTimeLeft = 0
+        renderer.activeMission = null
+        renderer.missionPickedUp = false
+      }
+
+      if (t.zoneBlockedEvent != null) {
+        nextToast = "${t.zoneBlockedEvent.titleBn} লক করা আছে! ম্যাপ থেকে আনলক করুন।"
+      }
+
+      val (nextXp, nextLvl, levelUps) = applyXpGain(curr.xp, curr.level, gainedXp)
+      if (levelUps > 0) {
+        nextTaka += 250 * levelUps
+        nextGems += 5 * levelUps
+        nextToast = "লেভেল আপ! Lv.$nextLvl (+৳${250 * levelUps}, +${5 * levelUps} জেমস)"
+      }
+
+      val updated = curr.copy(
+        taka = nextTaka,
+        coins = nextCoins,
+        gems = nextGems,
+        xp = nextXp,
+        level = nextLvl,
+        stamina = nextStamina,
+        fuel = nextFuel,
+        timeOfDayHours = t.timeOfDayHours,
+        playerX = t.playerX,
+        playerY = t.playerY,
+        playerZ = t.playerZ,
+        playerYawRad = t.playerYawRad,
+        currentSpeedKmh = t.speedKmh,
+        currentZone = t.currentZone,
+        nearestLandmarkName = t.nearestLandmarkName,
+        currentVehicle = t.currentVehicle,
+        nearbyVehicle = t.nearbyVehicle,
+        nearTongStall = t.nearTongStall,
+        nearFuelPump = t.nearFuelPump,
+        nearMetroStation = t.nearMetroStation,
+        ridingMetro = t.ridingMetro,
+        completedMissionIds = nextCompleted,
+        discoveredLandmarkIds = nextDiscovered,
+        activeMission = nextMission,
+        missionPickedUp = nextPickedUp,
+        missionTimeLeftSec = nextTimeLeft,
+        toastMessage = nextToast,
+      )
+      if (nextTaka != curr.taka ||
+        nextCoins != curr.coins ||
+        nextGems != curr.gems ||
+        nextLvl != curr.level ||
+        nextDiscovered != curr.discoveredLandmarkIds ||
+        nextCompleted != curr.completedMissionIds
+      ) {
+        persistence.saveState(updated, lastDailyDay)
+      }
+      updated
+    }
+  }
+
+  fun dismissWelcome() {
+    _uiState.update { it.copy(showWelcomeOverlay = false) }
+  }
+
+  fun openModal(modal: HudModal) {
+    _uiState.update { it.copy(activeModal = modal) }
+  }
+
+  fun clearToast() {
+    _uiState.update { it.copy(toastMessage = null) }
+  }
+
+  fun setJoystick(x: Float, y: Float) {
+    renderer.joyX = x
+    renderer.joyY = y
+  }
+
+  fun setThrottle(value: Float) {
+    renderer.throttleInput = value
+  }
+
+  fun setAscend(value: Float) {
+    renderer.ascendInput = value
+  }
+
+  fun setNitroBoost(active: Boolean) {
+    renderer.nitroBoostActive = active
+    _uiState.update { it.copy(nitroBoostActive = active) }
+  }
+
+  fun addCameraDelta(dx: Float, dy: Float) {
+    renderer.camYawOffset -= dx * 0.0065f
+    renderer.camPitch = (renderer.camPitch + dy * 0.0045f).coerceIn(0.12f, 1.15f)
+  }
+
+  fun toggleVehicleOrMetro() {
+    renderer.commandQueue.add(EngineCommand.ToggleEnterExitVehicle)
+  }
+
+  fun jump() {
+    renderer.commandQueue.add(EngineCommand.JumpOrAscend)
+  }
+
+  fun triggerHornOrBell() {
+    val v = _uiState.value.currentVehicle
+    if (v == VehicleType.RICKSHAW || v == VehicleType.BICYCLE || v == null) {
+      sound.playRickshawBell()
+    } else {
+      sound.playHorn()
+    }
+  }
+
+  fun drinkTeaAtTong() {
+    val curr = _uiState.value
+    if (curr.taka < 20) {
+      _uiState.update { it.copy(toastMessage = "চা-সিঙ্গারার জন্য ৳২০ প্রয়োজন!") }
+      return
+    }
+    sound.playTeaSip()
+    _uiState.update {
+      val updated = it.copy(
+        taka = it.taka - 20,
+        stamina = 100f,
+        toastMessage = "টং দোকানের গরম চা পান সম্পন্ন! স্ট্যামিনা ১০০%",
+      )
+      renderer.stamina = 100f
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun refuelVehicle() {
+    val curr = _uiState.value
+    if (curr.taka < 80) {
+      _uiState.update { it.copy(toastMessage = "তেল/গ্যাস নিতে ৳৮০ প্রয়োজন!") }
+      return
+    }
+    sound.playCoinOrMissionComplete()
+    _uiState.update {
+      val updated = it.copy(
+        taka = it.taka - 80,
+        fuel = 100f,
+        toastMessage = "গাড়ির ট্যাংক ফুল করা হয়েছে!",
+      )
+      renderer.fuel = 100f
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun startMission(mission: MissionDefinition) {
+    val curr = _uiState.value
+    if (!curr.unlockedZones.contains(mission.zone)) {
+      _uiState.update { it.copy(toastMessage = "আগে ${mission.zone.titleBn} জোন আনলক করুন!") }
+      return
+    }
+    if (mission.forceRain) {
+      renderer.weatherMode = WeatherMode.RAIN
+    }
+    renderer.activeMission = mission
+    renderer.missionPickedUp = false
+    _uiState.update {
+      it.copy(
+        activeMission = mission,
+        missionPickedUp = false,
+        missionTimeLeftSec = mission.timeLimitSec,
+        weather = if (mission.forceRain) WeatherMode.RAIN else it.weather,
+        activeModal = HudModal.NONE,
+        toastMessage = "মিশন শুরু: ${mission.titleBn} — সবুজ মার্কারে যান!",
+      )
+    }
+  }
+
+  fun cancelMission() {
+    renderer.activeMission = null
+    renderer.missionPickedUp = false
+    _uiState.update {
+      it.copy(activeMission = null, missionPickedUp = false, missionTimeLeftSec = 0)
+    }
+  }
+
+  fun buyOrSpawnVehicle(type: VehicleType, useGems: Boolean = false) {
+    val curr = _uiState.value
+    if (curr.unlockedVehicles.contains(type)) {
+      renderer.commandQueue.add(EngineCommand.SpawnVehicle(type))
+      _uiState.update {
+        it.copy(
+          activeModal = HudModal.NONE,
+          toastMessage = "${type.titleBn} আপনার সামনে আনা হয়েছে!",
+        )
+      }
+    } else if (useGems && type.priceGems > 0 && curr.gems >= type.priceGems) {
+      sound.playCoinOrMissionComplete()
+      renderer.commandQueue.add(EngineCommand.SpawnVehicle(type))
+      _uiState.update {
+        val (xp, lvl, _) = applyXpGain(it.xp, it.level, 40)
+        val updated = it.copy(
+          gems = it.gems - type.priceGems,
+          xp = xp,
+          level = lvl,
+          unlockedVehicles = it.unlockedVehicles + type,
+          activeModal = HudModal.NONE,
+          toastMessage = "${type.titleBn} জেমস দিয়ে কেনা হয়েছে!",
+        )
+        persistence.saveState(updated, lastDailyDay)
+        updated
+      }
+    } else if (!useGems && curr.taka >= type.priceTaka) {
+      sound.playCoinOrMissionComplete()
+      renderer.commandQueue.add(EngineCommand.SpawnVehicle(type))
+      _uiState.update {
+        val (xp, lvl, _) = applyXpGain(it.xp, it.level, 40)
+        val updated = it.copy(
+          taka = it.taka - type.priceTaka,
+          xp = xp,
+          level = lvl,
+          unlockedVehicles = it.unlockedVehicles + type,
+          activeModal = HudModal.NONE,
+          toastMessage = "${type.titleBn} কেনা হয়েছে! এখন চালাতে পারেন।",
+        )
+        persistence.saveState(updated, lastDailyDay)
+        updated
+      }
+    } else {
+      _uiState.update {
+        it.copy(toastMessage = if (useGems) "পর্যাপ্ত জেমস নেই!" else "পর্যাপ্ত টাকা নেই! আরও মিশন খেলুন।")
+      }
+    }
+  }
+
+  fun upgradeVehicleSpeed() {
+    val curr = _uiState.value
+    if (curr.vehicleSpeedLevel >= 3) {
+      _uiState.update { it.copy(toastMessage = "গাড়ির স্পিড ইতিমধ্যে সর্বোচ্চ লেভেলে আছে!") }
+      return
+    }
+    val coinCost = if (curr.vehicleSpeedLevel == 1) 80 else 160
+    if (curr.coins < coinCost) {
+      _uiState.update { it.copy(toastMessage = "স্পিড আপগ্রেডের জন্য $coinCost কয়েন প্রয়োজন!") }
+      return
+    }
+    sound.playCoinOrMissionComplete()
+    val nextLevel = curr.vehicleSpeedLevel + 1
+    renderer.vehicleSpeedLevel = nextLevel
+    _uiState.update {
+      val updated = it.copy(
+        coins = it.coins - coinCost,
+        vehicleSpeedLevel = nextLevel,
+        toastMessage = "ইঞ্জিন আপগ্রেড Lv.$nextLevel সম্পন্ন! (+২২% গতি)",
+      )
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun buyOrTravelToProperty(prop: PropertyDefinition, useGems: Boolean = false) {
+    val curr = _uiState.value
+    if (curr.ownedProperties.contains(prop.id)) {
+      if (!curr.unlockedZones.contains(prop.zone)) {
+        _uiState.update { it.copy(toastMessage = "আগে ${prop.zone.titleBn} জোন আনলক করুন!") }
+        return
+      }
+      renderer.commandQueue.add(EngineCommand.TeleportTo(prop.x, prop.z + 5.5f))
+      _uiState.update {
+        it.copy(activeModal = HudModal.NONE, toastMessage = "${prop.nameBn}-এ পৌঁছে গেছেন!")
+      }
+      return
+    }
+
+    val canBuyWithGems = useGems && prop.priceGems > 0 && curr.gems >= prop.priceGems
+    val canBuyWithTaka = !useGems && curr.taka >= prop.priceTaka
+    if (canBuyWithGems || canBuyWithTaka) {
+      sound.playCoinOrMissionComplete()
+      val nextOwned = curr.ownedProperties + prop.id
+      renderer.ownedProperties = nextOwned
+      _uiState.update {
+        val (xp, lvl, _) = applyXpGain(it.xp, it.level, 55)
+        val updated = it.copy(
+          taka = if (canBuyWithTaka) it.taka - prop.priceTaka else it.taka,
+          gems = if (canBuyWithGems) it.gems - prop.priceGems else it.gems,
+          xp = xp,
+          level = lvl,
+          ownedProperties = nextOwned,
+          toastMessage = "অভিনন্দন! ${prop.nameBn} আপনার মালিকানায় এসেছে (+৳${prop.rentPerTickTaka} ভাড়া)!",
+        )
+        persistence.saveState(updated, lastDailyDay)
+        updated
+      }
+    } else {
+      _uiState.update {
+        it.copy(toastMessage = if (useGems) "এই বাড়ির জন্য ${prop.priceGems} জেমস প্রয়োজন!" else "এই বাড়ির জন্য ৳${prop.priceTaka} প্রয়োজন!")
+      }
+    }
+  }
+
+  fun buyOrEquipOutfit(outfit: OutfitType) {
+    val curr = _uiState.value
+    if (curr.unlockedOutfits.contains(outfit)) {
+      renderer.equippedOutfit = outfit
+      _uiState.update {
+        val updated = it.copy(equippedOutfit = outfit, toastMessage = "${outfit.titleBn} পরা হয়েছে!")
+        persistence.saveState(updated, lastDailyDay)
+        updated
+      }
+    } else if (curr.taka >= outfit.priceTaka) {
+      sound.playCoinOrMissionComplete()
+      renderer.equippedOutfit = outfit
+      _uiState.update {
+        val updated = it.copy(
+          taka = it.taka - outfit.priceTaka,
+          unlockedOutfits = it.unlockedOutfits + outfit,
+          equippedOutfit = outfit,
+          toastMessage = "${outfit.titleBn} কেনা ও পরা হয়েছে!",
+        )
+        persistence.saveState(updated, lastDailyDay)
+        updated
+      }
+    } else {
+      _uiState.update { it.copy(toastMessage = "পোশাকটির জন্য ৳${outfit.priceTaka} প্রয়োজন!") }
+    }
+  }
+
+  fun claimDailyReward() {
+    val curr = _uiState.value
+    val today = currentEpochDay()
+    if (!curr.dailyClaimAvailable && lastDailyDay >= today) {
+      _uiState.update { it.copy(toastMessage = "আজকের ডেইলি বোনাস ইতিমধ্যে নেওয়া হয়েছে!") }
+      return
+    }
+    val nextStreak = (curr.dailyStreak + 1).coerceAtMost(7)
+    val bonusTaka = 200 + nextStreak * 50
+    val bonusCoins = 30 + nextStreak * 10
+    val bonusGems = 3 + nextStreak
+    lastDailyDay = today
+    sound.playCoinOrMissionComplete()
+    _uiState.update {
+      val (xp, lvl, _) = applyXpGain(it.xp, it.level, 40)
+      val updated = it.copy(
+        taka = it.taka + bonusTaka,
+        coins = it.coins + bonusCoins,
+        gems = it.gems + bonusGems,
+        xp = xp,
+        level = lvl,
+        dailyStreak = nextStreak,
+        dailyClaimAvailable = false,
+        toastMessage = "ডেইলি বোনাস (দিন $nextStreak): +৳$bonusTaka, +$bonusCoins কয়েন, +$bonusGems জেমস!",
+      )
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun isAchievementReady(ach: AchievementDefinition, state: GameUiState): Boolean {
+    return when (ach.id) {
+      "ach_first_mission" -> state.completedMissionIds.isNotEmpty()
+      "ach_5_landmarks" -> state.discoveredLandmarkIds.size >= 5
+      "ach_homeowner" -> state.ownedProperties.isNotEmpty()
+      "ach_3_vehicles" -> state.unlockedVehicles.size >= 4
+      "ach_rich" -> state.taka >= 5000
+      "ach_pilot" -> state.unlockedVehicles.contains(VehicleType.HELICOPTER) || state.unlockedVehicles.contains(VehicleType.PLANE)
+      else -> false
+    }
+  }
+
+  fun claimAchievement(ach: AchievementDefinition) {
+    val curr = _uiState.value
+    if (curr.claimedAchievementIds.contains(ach.id)) return
+    if (!isAchievementReady(ach, curr)) {
+      _uiState.update { it.copy(toastMessage = "অর্জনটি এখনো সম্পূর্ণ হয়নি!") }
+      return
+    }
+    sound.playCoinOrMissionComplete()
+    _uiState.update {
+      val (xp, lvl, _) = applyXpGain(it.xp, it.level, 50)
+      val updated = it.copy(
+        gems = it.gems + ach.rewardGems,
+        coins = it.coins + ach.rewardCoins,
+        xp = xp,
+        level = lvl,
+        claimedAchievementIds = it.claimedAchievementIds + ach.id,
+        toastMessage = "অর্জন সংগ্রহ: ${ach.titleBn} (+${ach.rewardGems} জেমস, +${ach.rewardCoins} কয়েন)",
+      )
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun unlockOrTravelToZone(zone: WorldZone) {
+    val curr = _uiState.value
+    if (curr.unlockedZones.contains(zone)) {
+      renderer.commandQueue.add(EngineCommand.TeleportTo(zone.spawnX, zone.spawnZ))
+      _uiState.update {
+        it.copy(activeModal = HudModal.NONE, toastMessage = "${zone.titleBn}-এ স্বাগতম!")
+      }
+      return
+    }
+    val missionsOk = curr.completedMissionIds.size >= zone.requiredMissions
+    val takaOk = curr.taka >= zone.unlockTaka
+    if (missionsOk || takaOk) {
+      val cost = if (missionsOk) 0 else zone.unlockTaka
+      sound.playCoinOrMissionComplete()
+      val nextZones = curr.unlockedZones + zone
+      renderer.unlockedZones = nextZones
+      renderer.commandQueue.add(EngineCommand.TeleportTo(zone.spawnX, zone.spawnZ))
+      _uiState.update {
+        val updated = it.copy(
+          taka = it.taka - cost,
+          unlockedZones = nextZones,
+          activeModal = HudModal.NONE,
+          toastMessage = "${zone.titleBn} আনলক হয়েছে!",
+        )
+        persistence.saveState(updated, lastDailyDay)
+        updated
+      }
+    } else {
+      _uiState.update {
+        it.copy(toastMessage = "আনলক করতে ${zone.requiredMissions}টি মিশন অথবা ৳${zone.unlockTaka} লাগবে।")
+      }
+    }
+  }
+
+  fun setGraphicsQuality(quality: GraphicsQuality) {
+    renderer.commandQueue.add(EngineCommand.SetQuality(quality))
+    _uiState.update {
+      val updated = it.copy(graphicsQuality = quality)
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun toggleWeather() {
+    val next = if (_uiState.value.weather == WeatherMode.CLEAR) WeatherMode.RAIN else WeatherMode.CLEAR
+    renderer.weatherMode = next
+    _uiState.update { it.copy(weather = next) }
+  }
+
+  fun toggleDayNightMode() {
+    val nextHour = if (_uiState.value.timeOfDayHours in 6f..18f) 21.5f else 10.0f
+    renderer.timeOfDayHours = nextHour
+    _uiState.update { it.copy(timeOfDayHours = nextHour) }
+  }
+
+  fun toggleSound() {
+    val next = !_uiState.value.soundEnabled
+    sound.enabled = next
+    _uiState.update {
+      val updated = it.copy(soundEnabled = next)
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun updateGithubRepo(repo: String) {
+    _uiState.update {
+      val updated = it.copy(githubRepo = repo)
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun checkForGithubUpdate() {
+    val repo = _uiState.value.githubRepo
+    _uiState.update {
+      it.copy(updateState = it.updateState.copy(isChecking = true, statusMessage = "GitHub রিলিজ চেক করা হচ্ছে..."))
+    }
+    viewModelScope.launch {
+      val result = updater.checkLatestRelease(repo)
+      _uiState.update { it.copy(updateState = result) }
+    }
+  }
+
+  fun openUpdateDownload() {
+    val url = _uiState.value.updateState.downloadUrl
+    if (url.isBlank()) return
+    runCatching {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      getApplication<Application>().startActivity(intent)
+    }
+  }
+}
