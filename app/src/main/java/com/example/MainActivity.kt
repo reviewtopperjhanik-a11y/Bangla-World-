@@ -35,7 +35,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WaterDrop
@@ -47,6 +49,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -59,16 +64,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.game.GameUiState
 import com.example.game.GameViewModel
 import com.example.game.HudModal
+import com.example.game.VehicleType
 import com.example.game.WeatherMode
+import com.example.ui.ArmoryModal
 import com.example.ui.BangladeshMinimap
+import com.example.ui.CinematicIntroOverlay
 import com.example.ui.GameActionCluster
+import com.example.ui.GameLobbyOverlay
 import com.example.ui.GarageAndOutfitModal
 import com.example.ui.MapAndZonesModal
 import com.example.ui.MissionsModal
 import com.example.ui.RewardsAndProfileModal
 import com.example.ui.SettingsAndUpdaterModal
 import com.example.ui.VirtualJoystick
-import com.example.ui.WelcomeSplashOverlay
+import com.example.ui.WastedOverlay
 import com.example.ui.theme.BanglaCrimson
 import com.example.ui.theme.BanglaEmerald
 import com.example.ui.theme.BanglaGold
@@ -133,6 +142,8 @@ class MainActivity : ComponentActivity() {
         KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_E -> viewModel.toggleVehicleOrMetro()
         KeyEvent.KEYCODE_SPACE -> viewModel.jump()
         KeyEvent.KEYCODE_H -> viewModel.triggerHornOrBell()
+        KeyEvent.KEYCODE_J, KeyEvent.KEYCODE_CTRL_LEFT -> viewModel.setFiring(true)
+        KeyEvent.KEYCODE_Q -> viewModel.cycleWeapon()
       }
       updateKeyboardAxes()
     }
@@ -141,6 +152,9 @@ class MainActivity : ComponentActivity() {
 
   override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
     pressedKeys.remove(keyCode)
+    if (keyCode == KeyEvent.KEYCODE_J || keyCode == KeyEvent.KEYCODE_CTRL_LEFT) {
+      viewModel.setFiring(false)
+    }
     updateKeyboardAxes()
     return super.onKeyUp(keyCode, event)
   }
@@ -162,6 +176,9 @@ fun BanglaWorldScreen(
   viewModel: GameViewModel,
   onSurfaceCreated: (GLSurfaceView) -> Unit,
 ) {
+  var garageInitialTab by remember { mutableIntStateOf(0) }
+  var mapInitialTab by remember { mutableIntStateOf(0) }
+
   LaunchedEffect(state.toastMessage) {
     if (state.toastMessage != null) {
       delay(3200L)
@@ -170,7 +187,7 @@ fun BanglaWorldScreen(
   }
 
   Box(modifier = Modifier.fillMaxSize()) {
-    // 1. Hardware-Accelerated 3D OpenGL ES 3.0 Viewport
+    // 1. Hardware-Accelerated 3D OpenGL Viewport
     AndroidView(
       factory = { ctx ->
         GLSurfaceView(ctx).apply {
@@ -192,7 +209,7 @@ fun BanglaWorldScreen(
     )
 
     // 2. Active Gaming HUD
-    if (!state.showWelcomeOverlay) {
+    if (!state.showIntroOverlay && !state.showWelcomeOverlay) {
       Column(
         modifier = Modifier
           .fillMaxSize()
@@ -209,7 +226,10 @@ fun BanglaWorldScreen(
           Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             BangladeshMinimap(
               state = state,
-              onOpenFullMap = { viewModel.openModal(HudModal.MAP_ZONES) },
+              onOpenFullMap = {
+                mapInitialTab = 0
+                viewModel.openModal(HudModal.MAP_ZONES)
+              },
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -253,18 +273,41 @@ fun BanglaWorldScreen(
                       color = Color.White,
                     )
                     if (state.wantedStars > 0) {
-                      Text(
-                        text = "★".repeat(state.wantedStars),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BanglaCrimson,
-                        fontWeight = FontWeight.Bold,
-                      )
+                      Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = BanglaCrimson.copy(alpha = 0.25f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BanglaCrimson),
+                      ) {
+                        Text(
+                          text = "★".repeat(state.wantedStars) + "☆".repeat((5 - state.wantedStars).coerceAtLeast(0)),
+                          style = MaterialTheme.typography.labelSmall,
+                          color = Color(0xFFFCA5A5),
+                          fontWeight = FontWeight.ExtraBold,
+                          modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                      }
                     }
                   }
                   Spacer(Modifier.height(4.dp))
+                  // Health Bar
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                      text = "স্বাস্থ্য",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (state.health > 35f) Color(0xFF4ADE80) else Color(0xFFFCA5A5),
+                      modifier = Modifier.width(38.dp),
+                    )
+                    LinearProgressIndicator(
+                      progress = { (state.health / state.maxHealth).coerceIn(0f, 1f) },
+                      color = if (state.health > 35f) Color(0xFF22C55E) else BanglaCrimson,
+                      trackColor = Color(0x40FFFFFF),
+                      modifier = Modifier.width(74.dp).height(6.dp),
+                    )
+                  }
+                  Spacer(Modifier.height(3.dp))
                   // Stamina Bar
                   Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("শক্তি", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9BE7B0), modifier = Modifier.width(34.dp))
+                    Text("শক্তি", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9BE7B0), modifier = Modifier.width(38.dp))
                     LinearProgressIndicator(
                       progress = { (state.stamina / 100f).coerceIn(0f, 1f) },
                       color = BanglaEmerald,
@@ -275,7 +318,7 @@ fun BanglaWorldScreen(
                   if (state.currentVehicle?.usesFuel == true) {
                     Spacer(Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                      Text("তেল", style = MaterialTheme.typography.labelSmall, color = BanglaGold, modifier = Modifier.width(34.dp))
+                      Text("তেল", style = MaterialTheme.typography.labelSmall, color = BanglaGold, modifier = Modifier.width(38.dp))
                       LinearProgressIndicator(
                         progress = { (state.fuel / 100f).coerceIn(0f, 1f) },
                         color = BanglaGold,
@@ -284,6 +327,17 @@ fun BanglaWorldScreen(
                       )
                     }
                   }
+                  Spacer(Modifier.height(3.dp))
+                  Text(
+                    text = if (state.currentVehicle?.isTank == true) {
+                      "🛡️ ট্যাংক ১২০মিমি"
+                    } else {
+                      "🔫 ${state.equippedWeapon.shortLabelBn}"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BanglaGold,
+                    fontWeight = FontWeight.Bold,
+                  )
                 }
               }
 
@@ -338,11 +392,21 @@ fun BanglaWorldScreen(
                 onClick = { viewModel.openModal(HudModal.MISSIONS) },
               )
               HudPillButton(
+                icon = Icons.Default.Security,
+                label = "অস্ত্র",
+                tint = BanglaCrimson,
+                testTag = "open_armory_button",
+                onClick = { viewModel.openModal(HudModal.ARMORY) },
+              )
+              HudPillButton(
                 icon = Icons.Default.DirectionsCar,
-                label = "গ্যারেজ ও বাড়ি",
+                label = "গ্যারেজ",
                 tint = Color(0xFF60A5FA),
                 testTag = "open_garage_button",
-                onClick = { viewModel.openModal(HudModal.GARAGE) },
+                onClick = {
+                  garageInitialTab = 0
+                  viewModel.openModal(HudModal.GARAGE)
+                },
               )
               HudPillButton(
                 icon = Icons.Default.EmojiEvents,
@@ -358,7 +422,10 @@ fun BanglaWorldScreen(
                 label = "ম্যাপ",
                 tint = BanglaEmerald,
                 testTag = "open_map_button",
-                onClick = { viewModel.openModal(HudModal.MAP_ZONES) },
+                onClick = {
+                  mapInitialTab = 0
+                  viewModel.openModal(HudModal.MAP_ZONES)
+                },
               )
               HudPillButton(
                 icon = if (state.weather == WeatherMode.RAIN) Icons.Default.WaterDrop else Icons.Default.WbSunny,
@@ -373,6 +440,13 @@ fun BanglaWorldScreen(
                 tint = if (state.updateState.hasUpdate) BanglaGold else Color.White,
                 testTag = "open_settings_button",
                 onClick = { viewModel.openModal(HudModal.SETTINGS_UPDATER) },
+              )
+              HudPillButton(
+                icon = Icons.Default.Home,
+                label = "লবি",
+                tint = BanglaGold,
+                testTag = "open_lobby_button",
+                onClick = { viewModel.returnToLobby() },
               )
             }
 
@@ -401,26 +475,6 @@ fun BanglaWorldScreen(
           }
         }
 
-        // Toast Feedback Banner
-        AnimatedVisibility(
-          visible = state.toastMessage != null,
-          modifier = Modifier.align(Alignment.CenterHorizontally),
-        ) {
-          Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = Color(0xE60B2B1E),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BanglaEmerald),
-          ) {
-            Text(
-              text = state.toastMessage.orEmpty(),
-              style = MaterialTheme.typography.bodyMedium,
-              color = Color.White,
-              fontWeight = FontWeight.SemiBold,
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-          }
-        }
-
         // Bottom Controls Row: Virtual Joystick + Action Cluster
         Row(
           modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
@@ -434,6 +488,8 @@ fun BanglaWorldScreen(
             onEnterExit = { viewModel.toggleVehicleOrMetro() },
             onHorn = { viewModel.triggerHornOrBell() },
             onJump = { viewModel.jump() },
+            onFireChange = { viewModel.setFiring(it) },
+            onCycleWeapon = { viewModel.cycleWeapon() },
             onThrottle = { viewModel.setThrottle(it) },
             onNitroBoost = { viewModel.setNitroBoost(it) },
             onAscend = { viewModel.setAscend(it) },
@@ -444,16 +500,67 @@ fun BanglaWorldScreen(
       }
     }
 
-    // 3. Welcome Splash Overlay
-    if (state.showWelcomeOverlay && state.activeModal == HudModal.NONE) {
-      WelcomeSplashOverlay(
-        updateState = state.updateState,
-        onStartGame = { viewModel.dismissWelcome() },
-        onOpenUpdater = { viewModel.openModal(HudModal.SETTINGS_UPDATER) },
+    // 3. Cinematic 3D Intro Flyover
+    if (state.showIntroOverlay && state.activeModal == HudModal.NONE) {
+      CinematicIntroOverlay(
+        onIntroComplete = { viewModel.finishIntro() },
       )
     }
 
-    // 4. Modals
+    // 4. Full Free Fire / GTA Style Lobby
+    if (!state.showIntroOverlay && state.showWelcomeOverlay && state.activeModal == HudModal.NONE) {
+      GameLobbyOverlay(
+        state = state,
+        onStartGame = { viewModel.dismissWelcome() },
+        onOpenCharacter = {
+          garageInitialTab = 2
+          viewModel.openModal(HudModal.GARAGE)
+        },
+        onOpenGarage = {
+          garageInitialTab = 0
+          viewModel.openModal(HudModal.GARAGE)
+        },
+        onOpenArmory = { viewModel.openModal(HudModal.ARMORY) },
+        onOpenMissions = { viewModel.openModal(HudModal.MISSIONS) },
+        onOpenMap = {
+          mapInitialTab = 0
+          viewModel.openModal(HudModal.MAP_ZONES)
+        },
+        onOpenMapDownloads = {
+          mapInitialTab = 2
+          viewModel.openModal(HudModal.MAP_ZONES)
+        },
+        onOpenRewards = { viewModel.openModal(HudModal.REWARDS_PROFILE) },
+        onOpenSettings = { viewModel.openModal(HudModal.SETTINGS_UPDATER) },
+        onReplayIntro = { viewModel.replayIntro() },
+        onSelectOutfit = { viewModel.buyOrEquipOutfit(it) },
+      )
+    }
+
+    // Global Toast Feedback Banner (works in Lobby & Gameplay)
+    AnimatedVisibility(
+      visible = state.toastMessage != null && !state.showIntroOverlay,
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(top = 56.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xE60B2B1E),
+        border = androidx.compose.foundation.BorderStroke(1.dp, BanglaEmerald),
+      ) {
+        Text(
+          text = state.toastMessage.orEmpty(),
+          style = MaterialTheme.typography.bodyMedium,
+          color = Color.White,
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+      }
+    }
+
+    // 5. Modals
     when (state.activeModal) {
       HudModal.MISSIONS -> MissionsModal(
         state = state,
@@ -463,14 +570,24 @@ fun BanglaWorldScreen(
       )
       HudModal.GARAGE -> GarageAndOutfitModal(
         state = state,
+        initialTab = garageInitialTab,
         onBuyOrSpawnVehicle = { type, useGems -> viewModel.buyOrSpawnVehicle(type, useGems) },
         onUpgradeSpeed = { viewModel.upgradeVehicleSpeed() },
         onPropertyAction = { prop, useGems -> viewModel.buyOrTravelToProperty(prop, useGems) },
         onBuyOrEquipOutfit = { viewModel.buyOrEquipOutfit(it) },
         onClose = { viewModel.openModal(HudModal.NONE) },
       )
+      HudModal.ARMORY -> ArmoryModal(
+        state = state,
+        onBuyOrEquipWeapon = { viewModel.buyOrEquipWeapon(it) },
+        onBuyMedkit = { viewModel.buyMedkit() },
+        onBuyOrSpawnTank = { viewModel.buyOrSpawnVehicle(VehicleType.TANK) },
+        onClearWanted = { viewModel.clearWantedWithBail() },
+        onClose = { viewModel.openModal(HudModal.NONE) },
+      )
       HudModal.MAP_ZONES -> MapAndZonesModal(
         state = state,
+        initialTab = mapInitialTab,
         onSelectZone = { viewModel.unlockOrTravelToZone(it) },
         onSetGpsWaypoint = { x, z, label -> viewModel.setGpsWaypoint(x, z, label) },
         onClearGpsWaypoint = { viewModel.clearGpsWaypoint() },
@@ -491,6 +608,9 @@ fun BanglaWorldScreen(
       )
       HudModal.SETTINGS_UPDATER -> SettingsAndUpdaterModal(
         state = state,
+        isInGameplay = !state.showWelcomeOverlay && !state.showIntroOverlay,
+        onReplayIntro = { viewModel.replayIntro() },
+        onReturnToLobby = { viewModel.returnToLobby() },
         onSetQuality = { viewModel.setGraphicsQuality(it) },
         onToggleWeather = { viewModel.toggleWeather() },
         onToggleDayNight = { viewModel.toggleDayNightMode() },
@@ -502,6 +622,14 @@ fun BanglaWorldScreen(
         onClose = { viewModel.openModal(HudModal.NONE) },
       )
       HudModal.NONE -> Unit
+    }
+
+    // 6. GTA-style WASTED Death Overlay & 20% Taka Penalty
+    if (state.isWasted) {
+      WastedOverlay(
+        state = state,
+        onRespawn = { viewModel.respawnAfterWasted() },
+      )
     }
   }
 }

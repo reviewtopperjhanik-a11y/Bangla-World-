@@ -1,5 +1,10 @@
 package com.example.ui
 
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,10 +30,12 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -56,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.example.game.BanglaWorldCatalog
 import com.example.game.GameUiState
 import com.example.game.UpdateCheckState
+import com.example.game.WeaponType
 import com.example.ui.theme.BanglaCrimson
 import com.example.ui.theme.BanglaEmerald
 import com.example.ui.theme.BanglaGold
@@ -73,12 +82,24 @@ fun BangladeshMinimap(
   onOpenFullMap: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val sirenTransition = rememberInfiniteTransition(label = "minimapSiren")
+  val sirenColor by sirenTransition.animateColor(
+    initialValue = BanglaCrimson,
+    targetValue = Color(0xFF2563EB),
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 420),
+      repeatMode = RepeatMode.Reverse,
+    ),
+    label = "minimapSirenColor",
+  )
+  val borderColor = if (state.wantedStars > 0) sirenColor else HudBorder
+
   Surface(
     onClick = onOpenFullMap,
     modifier = modifier.size(120.dp).testTag("minimap_card"),
     shape = RoundedCornerShape(18.dp),
     color = HudSurfaceDark,
-    border = androidx.compose.foundation.BorderStroke(1.5.dp, HudBorder),
+    border = androidx.compose.foundation.BorderStroke(if (state.wantedStars > 0) 2.dp else 1.5.dp, borderColor),
   ) {
     Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
       Canvas(modifier = Modifier.fillMaxSize()) {
@@ -199,6 +220,15 @@ fun BangladeshMinimap(
           drawCircle(color = Color.White, radius = 2.2f, center = Offset(tx, ty))
         }
 
+        // Police Radar Blips (Red/Blue flashing dots)
+        state.policePositions.forEachIndexed { idx, (polX, polZ) ->
+          val rx = toMapX(polX)
+          val ry = toMapY(polZ)
+          val blipColor = if (idx % 2 == 0) sirenColor else Color(0xFF60A5FA)
+          drawCircle(color = blipColor.copy(alpha = 0.45f), radius = 6.2f, center = Offset(rx, ry))
+          drawCircle(color = blipColor, radius = 3.6f, center = Offset(rx, ry))
+        }
+
         // Player arrow
         val dirX = sin(state.playerYawRad)
         val dirY = cos(state.playerYawRad)
@@ -209,6 +239,18 @@ fun BangladeshMinimap(
           end = Offset(px + dirX * 9f, py + dirY * 9f),
           strokeWidth = 3f,
           cap = StrokeCap.Round,
+        )
+      }
+      if (state.wantedStars > 0) {
+        Text(
+          text = "🚨 ★${state.wantedStars}",
+          style = MaterialTheme.typography.labelSmall,
+          color = Color.White,
+          fontWeight = FontWeight.ExtraBold,
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .background(sirenColor.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
         )
       }
       Text(
@@ -292,6 +334,8 @@ fun GameActionCluster(
   onEnterExit: () -> Unit,
   onHorn: () -> Unit,
   onJump: () -> Unit,
+  onFireChange: (Boolean) -> Unit,
+  onCycleWeapon: () -> Unit,
   onThrottle: (Float) -> Unit,
   onNitroBoost: (Boolean) -> Unit,
   onAscend: (Float) -> Unit,
@@ -302,7 +346,7 @@ fun GameActionCluster(
   Column(
     modifier = modifier,
     horizontalAlignment = Alignment.End,
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     // Context interact prompts (Tong Stall / Fuel Pump)
     if (state.nearTongStall && state.currentVehicle == null) {
@@ -351,8 +395,32 @@ fun GameActionCluster(
       }
     }
 
-    // Enter / Exit / Metro button + Horn
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Enter / Exit / Metro button + Weapon Cycle + Horn
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      if (state.currentVehicle == null && !state.ridingMetro && state.unlockedWeapons.size > 1) {
+        Surface(
+          onClick = onCycleWeapon,
+          shape = RoundedCornerShape(14.dp),
+          color = HudSurfaceDark,
+          border = androidx.compose.foundation.BorderStroke(1.2.dp, BanglaGold.copy(alpha = 0.8f)),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("cycle_weapon_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(Icons.Default.SwapHoriz, contentDescription = "অস্ত্র পরিবর্তন", tint = BanglaGold, modifier = Modifier.size(18.dp))
+            Text(
+              text = state.equippedWeapon.shortLabelBn,
+              style = MaterialTheme.typography.labelMedium,
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+      }
+
       val enterLabel = when {
         state.ridingMetro -> "মেট্রো থেকে নামুন"
         state.currentVehicle != null -> "নামুন"
@@ -380,7 +448,7 @@ fun GameActionCluster(
         shape = CircleShape,
         color = HudSurfaceDark,
         border = androidx.compose.foundation.BorderStroke(1.5.dp, BanglaGold.copy(alpha = 0.7f)),
-        modifier = Modifier.size(54.dp).testTag("horn_button"),
+        modifier = Modifier.size(52.dp).testTag("horn_button"),
       ) {
         Box(contentAlignment = Alignment.Center) {
           Icon(Icons.Default.NotificationsActive, contentDescription = "হর্ন বা বেল", tint = BanglaGold)
@@ -388,9 +456,21 @@ fun GameActionCluster(
       }
     }
 
-    // Driving Pedals (Brake + Turbo + Gas) OR Foot Jump
+    // Driving Pedals (Tank Cannon + Brake + Turbo + Gas) OR Foot Fire + Jump
     if (state.currentVehicle != null) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        if (state.currentVehicle.isTank) {
+          HoldActionCircleButton(
+            label = "কামান",
+            icon = Icons.Default.GpsFixed,
+            color = Color(0xFFB91C1C),
+            testTag = "fire_button",
+            onPressChange = onFireChange,
+          )
+        }
         HoldActionCircleButton(
           label = "ব্রেক",
           icon = Icons.Default.ArrowDownward,
@@ -414,15 +494,28 @@ fun GameActionCluster(
         )
       }
     } else if (!state.ridingMetro) {
-      Surface(
-        onClick = onJump,
-        shape = CircleShape,
-        color = BanglaEmerald,
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)),
-        modifier = Modifier.size(62.dp).testTag("jump_button"),
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Box(contentAlignment = Alignment.Center) {
-          Text("লাফ", color = Color.White, fontWeight = FontWeight.Bold)
+        val fireLabel = if (state.equippedWeapon == WeaponType.FIST) "ঘুষি" else "ফায়ার"
+        HoldActionCircleButton(
+          label = fireLabel,
+          icon = Icons.Default.GpsFixed,
+          color = BanglaCrimson,
+          testTag = "fire_button",
+          onPressChange = onFireChange,
+        )
+        Surface(
+          onClick = onJump,
+          shape = CircleShape,
+          color = BanglaEmerald,
+          border = androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)),
+          modifier = Modifier.size(58.dp).testTag("jump_button"),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Text("লাফ", color = Color.White, fontWeight = FontWeight.Bold)
+          }
         }
       }
     }

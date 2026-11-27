@@ -26,6 +26,7 @@ enum class VehicleType(
   val collisionRadius: Float = 1.2f,
   val isWatercraft: Boolean = false,
   val isAircraft: Boolean = false,
+  val isTank: Boolean = false,
   val defaultUnlocked: Boolean = false,
 ) {
   BICYCLE("সাইকেল", "সরু গলি ও ডেলিভারির জন্য সেরা", 21f, 0, 0, false, boardingRadius = 5.5f, collisionRadius = 0.75f, defaultUnlocked = true),
@@ -34,8 +35,29 @@ enum class VehicleType(
   CAR("প্রাইভেট কার", "মসৃণ ও দ্রুত হাইওয়ে ড্রাইভিং", 48f, 1500, 0, true, boardingRadius = 6.2f, collisionRadius = 1.65f),
   BUS("সিটি বাস", "ঢাকার লাল-সবুজ যাত্রীবাহী বাস", 34f, 2200, 0, true, boardingRadius = 8.5f, collisionRadius = 2.35f),
   BOAT("স্পিডবোট", "বুড়িগঙ্গা, পদ্মা ও সমুদ্রের জন্য", 40f, 2000, 0, true, boardingRadius = 9.5f, collisionRadius = 1.75f, isWatercraft = true),
+  TANK("আর্মি ট্যাংক", "ভারী ১২০মিমি কামান ও শক্তিশালী বর্ম", 30f, 9500, 45, true, boardingRadius = 7.8f, collisionRadius = 2.55f, isTank = true),
   HELICOPTER("হেলিকপ্টার", "পাহাড় ও শহরের ওপর দিয়ে উড়ুন", 56f, 4500, 20, true, boardingRadius = 9.5f, collisionRadius = 1.9f, isAircraft = true),
   PLANE("ছোট প্লেন", "রানওয়ে থেকে আকাশপথে ভ্রমণ", 76f, 6500, 35, true, boardingRadius = 10.5f, collisionRadius = 2.2f, isAircraft = true),
+}
+
+enum class WeaponType(
+  val titleBn: String,
+  val shortLabelBn: String,
+  val subtitleBn: String,
+  val damage: Int,
+  val fireCooldownSec: Float,
+  val range: Float,
+  val priceTaka: Int,
+  val projectileSpeed: Float,
+  val spreadCount: Int = 1,
+  val explosiveRadius: Float = 0f,
+  val defaultUnlocked: Boolean = false,
+) {
+  FIST("খালি হাত", "ঘুষি", "কাছ থেকে দ্রুত আঘাত", 30, 0.42f, 3.4f, 0, 0f, defaultUnlocked = true),
+  PISTOL("৯এমএম পিস্তল", "পিস্তল", "হালকা ও দ্রুতগতির হ্যান্ডগান", 45, 0.34f, 46f, 700, 68f),
+  SHOTGUN("শটগান", "শটগান", "কাছ থেকে ৫টি বুলেটের ভয়ংকর ফায়ার", 30, 0.72f, 30f, 1600, 60f, spreadCount = 5),
+  ASSAULT_RIFLE("AK রাইফেল", "রাইফেল", "অটোমেটিক দ্রুতগতির গুলি বর্ষণ", 34, 0.14f, 64f, 3000, 84f),
+  RPG("রকেট লঞ্চার", "রকেট", "পুলিশের গাড়ি ও ট্যাংক বিস্ফোরণে সেরা", 140, 1.35f, 76f, 5800, 48f, explosiveRadius = 7.5f),
 }
 
 enum class OutfitType(
@@ -49,9 +71,16 @@ enum class OutfitType(
   val defaultUnlocked: Boolean = false,
 ) {
   CASUAL("ক্যাজুয়াল টি-শার্ট", "সবুজ টি-শার্ট ও জিন্স", 0, 0xFF008751, 0xFF1F3A5F, 0xFFEAEAEA, defaultUnlocked = true),
+  MAROON_BOSS("জুনিয়র বস স্যুট", "মেরুন ব্লেজার, প্রিন্টেড শার্ট ও কালো টাই", 0, 0xFF8B1E3F, 0xFF7A1836, 0xFF1A1D24, defaultUnlocked = true),
   DESHI_PANJABI("দেশি পাঞ্জাবি ও গামছা", "ক্রিম পাঞ্জাবি ও কাঁধে লাল গামছা", 400, 0xFFF4EDE0, 0xFFEDE8DF, 0xFFD92B3A),
   LUNGI_CLASSIC("লুঙ্গি ও পোলো", "সাদা শার্ট ও নীল-সবুজ লুঙ্গি", 300, 0xFFF5F5F5, 0xFF1B6B7A, 0xFF124652),
   DELIVERY_RIDER("রাইডার ও পাইলট", "রাইডিং জ্যাকেট ও সেফটি হেলমেট", 800, 0xFFD92B3A, 0xFF212429, 0xFFF4B400, hasHelmet = true),
+}
+
+enum class CameraShowcaseMode {
+  INTRO_FLYOVER,
+  LOBBY_ORBIT,
+  GAMEPLAY,
 }
 
 enum class WorldZone(
@@ -117,6 +146,7 @@ data class MissionDefinition(
   val rewardGems: Int = 2,
   val timeLimitSec: Int,
   val forceRain: Boolean = false,
+  val startsWantedStars: Int = 0,
   val zone: WorldZone = WorldZone.DHAKA,
   val customPackId: String? = null,
 )
@@ -136,6 +166,7 @@ enum class HudModal {
   NONE,
   MISSIONS,
   GARAGE,
+  ARMORY,
   MAP_ZONES,
   REWARDS_PROFILE,
   SETTINGS_UPDATER,
@@ -155,6 +186,7 @@ data class UpdateCheckState(
 )
 
 data class GameUiState(
+  val showIntroOverlay: Boolean = true,
   val showWelcomeOverlay: Boolean = true,
   val taka: Int = 500,
   val coins: Int = 50,
@@ -164,6 +196,8 @@ data class GameUiState(
   val vehicleSpeedLevel: Int = 1,
   val dailyClaimAvailable: Boolean = true,
   val dailyStreak: Int = 0,
+  val health: Float = 100f,
+  val maxHealth: Float = 100f,
   val stamina: Float = 100f,
   val fuel: Float = 100f,
   val nitroBoostActive: Boolean = false,
@@ -190,9 +224,15 @@ data class GameUiState(
   val gpsWaypointLabel: String? = null,
   val wantedStars: Int = 0,
   val wantedCooldownSec: Int = 0,
+  val crimeCount: Int = 0,
+  val policePositions: List<Pair<Float, Float>> = emptyList(),
+  val isWasted: Boolean = false,
+  val lastWastedPenaltyTaka: Int = 0,
   val unlockedVehicles: Set<VehicleType> = setOf(VehicleType.BICYCLE, VehicleType.RICKSHAW),
-  val unlockedOutfits: Set<OutfitType> = setOf(OutfitType.CASUAL),
-  val equippedOutfit: OutfitType = OutfitType.CASUAL,
+  val unlockedWeapons: Set<WeaponType> = setOf(WeaponType.FIST),
+  val equippedWeapon: WeaponType = WeaponType.FIST,
+  val unlockedOutfits: Set<OutfitType> = setOf(OutfitType.CASUAL, OutfitType.MAROON_BOSS),
+  val equippedOutfit: OutfitType = OutfitType.MAROON_BOSS,
   val ownedProperties: Set<String> = emptySet(),
   val unlockedZones: Set<WorldZone> = setOf(WorldZone.DHAKA),
   val installedPackIds: Set<String> = setOf(BuiltInMapPackCatalog.BASE_PACK_ID),
@@ -398,6 +438,8 @@ object BanglaWorldCatalog {
     AchievementDefinition("ach_3_vehicles", "গাড়ির কালেকশন", "মোট ৪টি যানবাহন আনলক করুন", 8, 70),
     AchievementDefinition("ach_rich", "লাখপতি স্বপ্ন", "৫,০০০ টাকা বা তার বেশি জমা করুন", 12, 100),
     AchievementDefinition("ach_pilot", "আকাশ জয়ী", "হেলিকপ্টার বা প্লেন আনলক করুন", 15, 120),
+    AchievementDefinition("ach_tank_boss", "ট্যাংক কমান্ডার", "আর্মি ট্যাংক আনলক করুন", 20, 150),
+    AchievementDefinition("ach_street_boss", "ঢাকার ক্রাইম বস", "মোট ১০টি ক্রাইম বা অ্যাকশন সম্পন্ন করুন", 12, 100),
   )
 
   val landmarks = listOf(
@@ -406,9 +448,11 @@ object BanglaWorldCatalog {
     LandmarkInfo("hatirjheel", "হাতিরঝিল লেক ও ব্রিজ", WorldZone.DHAKA, 130f, 0f, 38f, 0xFFF4B400),
     LandmarkInfo("metro_farmgate", "ফার্মগেট মেট্রো স্টেশন", WorldZone.DHAKA, -46f, 25f, 22f, 0xFF008751),
     LandmarkInfo("shaheed_minar", "কেন্দ্রীয় শহীদ মিনার", WorldZone.DHAKA, 65f, 58f, 24f, 0xFFD92B3A),
+    LandmarkInfo("dhaka_medical", "ঢাকা মেডিকেল কলেজ হাসপাতাল", WorldZone.DHAKA, -24f, 108f, 24f, 0xFFEF4444),
     LandmarkInfo("curzon_hall", "কার্জন হল (ঢাবি)", WorldZone.DHAKA, 125f, 118f, 30f, 0xFF8E2E2B),
     LandmarkInfo("lalbagh", "লালবাগ কেল্লা", WorldZone.DHAKA, -110f, 48f, 34f, 0xFFA44A3F),
     LandmarkInfo("ahsan_manzil", "আহসান মঞ্জিল ও সদরঘাট", WorldZone.DHAKA, -55f, 182f, 34f, 0xFFD86C70),
+    LandmarkInfo("cantonment_base", "ঢাকা ক্যান্টনমেন্ট ট্যাংক বেস", WorldZone.DHAKA, -162f, -162f, 28f, 0xFF4D7C0F),
     LandmarkInfo("airport", "শাহজালাল আন্তর্জাতিক বিমানবন্দর", WorldZone.DHAKA, -195f, -215f, 44f, 0xFF90A4AE),
     LandmarkInfo("dhaka_stadium", "মিরপুর জাতীয় ক্রিকেট স্টেডিয়াম", WorldZone.DHAKA, -194f, 36f, 34f, 0xFF008751),
     LandmarkInfo("shapla_chattar", "মতিঝিল শাপলা চত্বর", WorldZone.DHAKA, 178f, 60f, 26f, 0xFFF4B400),
@@ -511,6 +555,45 @@ object BanglaWorldCatalog {
       rewardCoins = 45,
       rewardGems = 3,
       timeLimitSec = 110,
+    ),
+    MissionDefinition(
+      id = "m_motijheel_heist",
+      titleBn = "মতিঝিল ভল্ট হেইস্ট (ক্রাইম)",
+      descriptionBn = "মতিঝিল ভল্ট থেকে ক্যাশ ব্যাগ নিয়ে পুলিশকে ফাঁকি দিয়ে লালবাগের সেফ জোনে পালান!",
+      requiredVehicle = null,
+      pickupX = 178f, pickupZ = 60f,
+      dropX = -110f, dropZ = 85f,
+      rewardTaka = 2400,
+      rewardCoins = 120,
+      rewardGems = 9,
+      timeLimitSec = 150,
+      startsWantedStars = 2,
+    ),
+    MissionDefinition(
+      id = "m_cantonment_tank",
+      titleBn = "ক্যান্টনমেন্ট ট্যাংক অভিযান",
+      descriptionBn = "ক্যান্টনমেন্ট থেকে আর্মি ট্যাংক নিয়ে সংসদ ভবন সাউথ প্লাজায় পৌঁছান।",
+      requiredVehicle = VehicleType.TANK,
+      pickupX = -162f, pickupZ = -162f,
+      dropX = 0f, dropZ = -20f,
+      rewardTaka = 1800,
+      rewardCoins = 95,
+      rewardGems = 7,
+      timeLimitSec = 160,
+      startsWantedStars = 3,
+    ),
+    MissionDefinition(
+      id = "m_buriganga_escape",
+      titleBn = "বুড়িগঙ্গা নদী এস্কেপ (ক্রাইম)",
+      descriptionBn = "সদরঘাট থেকে পুলিশের ধাওয়া এড়িয়ে বুড়িগঙ্গা পেরিয়ে ওপারে পৌঁছান!",
+      requiredVehicle = null,
+      pickupX = -55f, pickupZ = 182f,
+      dropX = -158f, dropZ = 212f,
+      rewardTaka = 1600,
+      rewardCoins = 80,
+      rewardGems = 6,
+      timeLimitSec = 140,
+      startsWantedStars = 2,
     ),
     MissionDefinition(
       id = "m_rajshahi_mango",

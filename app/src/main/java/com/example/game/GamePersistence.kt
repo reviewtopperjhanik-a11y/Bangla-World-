@@ -15,6 +15,7 @@ class GamePersistence(context: Context) {
     val speedLevel = prefs.getInt("vehicle_speed_level", 1).coerceIn(1, 3)
     val lastDailyDay = prefs.getLong("last_daily_day", -1L)
     val dailyStreak = prefs.getInt("daily_streak", 0)
+    val crimeCount = prefs.getInt("crime_count", 0)
 
     val vehicles =
       prefs.getStringSet("unlocked_vehicles", null)
@@ -22,16 +23,30 @@ class GamePersistence(context: Context) {
         ?.toSet()
         ?: setOf(VehicleType.BICYCLE, VehicleType.RICKSHAW)
 
+    val defaultWeapons = WeaponType.entries.filter { it.defaultUnlocked }.toSet()
+    val weapons =
+      (prefs.getStringSet("unlocked_weapons", null)
+        ?.mapNotNull { runCatching { WeaponType.valueOf(it) }.getOrNull() }
+        ?.toSet()
+        ?: emptySet()) + defaultWeapons
+
+    val equippedWeapon =
+      prefs.getString("equipped_weapon", WeaponType.FIST.name)
+        ?.let { runCatching { WeaponType.valueOf(it) }.getOrNull() }
+        ?.let { if (weapons.contains(it)) it else WeaponType.FIST }
+        ?: WeaponType.FIST
+
+    val defaultOutfits = OutfitType.entries.filter { it.defaultUnlocked }.toSet()
     val outfits =
-      prefs.getStringSet("unlocked_outfits", null)
+      (prefs.getStringSet("unlocked_outfits", null)
         ?.mapNotNull { runCatching { OutfitType.valueOf(it) }.getOrNull() }
         ?.toSet()
-        ?: setOf(OutfitType.CASUAL)
+        ?: emptySet()) + defaultOutfits
 
     val equippedOutfit =
-      prefs.getString("equipped_outfit", OutfitType.CASUAL.name)
+      prefs.getString("equipped_outfit", OutfitType.MAROON_BOSS.name)
         ?.let { runCatching { OutfitType.valueOf(it) }.getOrNull() }
-        ?: OutfitType.CASUAL
+        ?: OutfitType.MAROON_BOSS
 
     val zones =
       prefs.getStringSet("unlocked_zones", null)
@@ -70,7 +85,10 @@ class GamePersistence(context: Context) {
       vehicleSpeedLevel = speedLevel,
       lastDailyDay = lastDailyDay,
       dailyStreak = dailyStreak,
+      crimeCount = crimeCount,
       unlockedVehicles = vehicles,
+      unlockedWeapons = weapons,
+      equippedWeapon = equippedWeapon,
       unlockedOutfits = outfits,
       equippedOutfit = equippedOutfit,
       ownedProperties = ownedProperties,
@@ -95,7 +113,10 @@ class GamePersistence(context: Context) {
       .putInt("vehicle_speed_level", state.vehicleSpeedLevel)
       .putLong("last_daily_day", lastDailyDay)
       .putInt("daily_streak", state.dailyStreak)
+      .putInt("crime_count", state.crimeCount)
       .putStringSet("unlocked_vehicles", state.unlockedVehicles.map { it.name }.toSet())
+      .putStringSet("unlocked_weapons", state.unlockedWeapons.map { it.name }.toSet())
+      .putString("equipped_weapon", state.equippedWeapon.name)
       .putStringSet("unlocked_outfits", state.unlockedOutfits.map { it.name }.toSet())
       .putString("equipped_outfit", state.equippedOutfit.name)
       .putStringSet("owned_properties", state.ownedProperties)
@@ -120,7 +141,10 @@ data class SavedProgress(
   val vehicleSpeedLevel: Int,
   val lastDailyDay: Long,
   val dailyStreak: Int,
+  val crimeCount: Int,
   val unlockedVehicles: Set<VehicleType>,
+  val unlockedWeapons: Set<WeaponType>,
+  val equippedWeapon: WeaponType,
   val unlockedOutfits: Set<OutfitType>,
   val equippedOutfit: OutfitType,
   val ownedProperties: Set<String>,

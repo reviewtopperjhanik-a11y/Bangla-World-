@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
   private val persistence = GamePersistence(application)
@@ -29,6 +30,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
   private var lastDailyDay: Long = -1L
+  private var policeNearbyPlayer: Boolean = false
+  private var lastCrimeEscalationMs: Long = 0L
   val renderer: BanglaWorldRenderer
 
   init {
@@ -55,7 +58,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         vehicleSpeedLevel = saved.vehicleSpeedLevel,
         dailyClaimAvailable = dailyAvailable,
         dailyStreak = saved.dailyStreak,
+        crimeCount = saved.crimeCount,
         unlockedVehicles = saved.unlockedVehicles,
+        unlockedWeapons = saved.unlockedWeapons,
+        equippedWeapon = saved.equippedWeapon,
         unlockedOutfits = saved.unlockedOutfits,
         equippedOutfit = saved.equippedOutfit,
         ownedProperties = saved.ownedProperties,
@@ -79,6 +85,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       handleTelemetry(telemetry)
     }
     syncRendererFromState(_uiState.value)
+    syncCameraShowcaseMode(_uiState.value)
 
     if (saved.githubRepo.isNotBlank()) {
       checkForGithubUpdate(silent = true)
@@ -101,7 +108,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var nextLvl = curr.level
         var changed = false
 
-        if (active != null && !curr.showWelcomeOverlay && curr.activeModal == HudModal.NONE) {
+        if (active != null && !curr.isWasted && !curr.showIntroOverlay && !curr.showWelcomeOverlay && curr.activeModal == HudModal.NONE) {
           val nextSec = curr.missionTimeLeftSec - 1
           changed = true
           if (nextSec <= 0) {
@@ -116,19 +123,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           }
         }
 
-        if (curr.wantedStars > 0 && !curr.showWelcomeOverlay && curr.activeModal == HudModal.NONE) {
-          changed = true
-          if (curr.wantedCooldownSec <= 1) {
-            nextWantedStars = 0
-            nextWantedCd = 0
-            val (xpAfter, lvlAfter, _) = applyXpGain(nextXp, nextLvl, 20)
-            nextXp = xpAfter
-            nextLvl = lvlAfter
-            if (nextToast == null) {
-              nextToast = "পুলিশ অ্যালার্ট কমে গেছে! (+২০ XP)"
+        if (curr.wantedStars > 0 && !curr.isWasted && !curr.showIntroOverlay && !curr.showWelcomeOverlay && curr.activeModal == HudModal.NONE) {
+          if (policeNearbyPlayer) {
+            if (curr.wantedCooldownSec < 8) {
+              nextWantedCd = 8
+              changed = true
             }
           } else {
-            nextWantedCd = curr.wantedCooldownSec - 1
+            changed = true
+            if (curr.wantedCooldownSec <= 1) {
+              nextWantedStars = 0
+              nextWantedCd = 0
+              renderer.wantedStars = 0
+              val (xpAfter, lvlAfter, _) = applyXpGain(nextXp, nextLvl, 20)
+              nextXp = xpAfter
+              nextLvl = lvlAfter
+              if (nextToast == null) {
+                nextToast = "পুলিশ অ্যালার্ট কমে গেছে! (+২০ XP)"
+              }
+            } else {
+              nextWantedCd = curr.wantedCooldownSec - 1
+            }
           }
         }
 
@@ -155,7 +170,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         delay(25_000L)
         val curr = _uiState.value
         val rent = curr.totalPassiveRentPerTick
-        if (rent > 0 && !curr.showWelcomeOverlay) {
+        if (rent > 0 && !curr.showIntroOverlay && !curr.showWelcomeOverlay) {
           _uiState.update { state ->
             val updated = state.copy(
               taka = state.taka + rent,
@@ -174,6 +189,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   private fun syncRendererFromState(state: GameUiState) {
     renderer.graphicsQuality = state.graphicsQuality
     renderer.equippedOutfit = state.equippedOutfit
+    renderer.equippedWeapon = state.equippedWeapon
+    renderer.wantedStars = state.wantedStars
+    renderer.isWasted = state.isWasted
     renderer.unlockedZones = state.unlockedZones
     renderer.installedZones = state.installedZones
     renderer.customPacks = state.customPacks
@@ -203,7 +221,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   private fun handleTelemetry(t: EngineTelemetry) {
+    policeNearbyPlayer = t.policeNearPlayer
+    if (t.shotFiredHeavy) {
+      sound.playGunshot(isHeavy = true)
+    } else if (t.shotFiredLight) {
+      sound.playGunshot(isHeavy = false)
+    }
+    if (t.explosionTriggered) {
+      sound.playExplosion()
+    }
+
     _uiState.update { curr ->
+      if (curr.isWasted) {
+        return@update curr
+      }
+
       var nextTaka = curr.taka
       var nextCoins = curr.coins
       var nextGems = curr.gems
@@ -232,6 +264,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           t.collectedGems > 0 -> "+${t.collectedGems} জেমস পাওয়া গেছে!"
           else -> "+$cEarned কয়েন সংগ্রহ হয়েছে!"
         }
+      }
+
+      // Combat Loot & Police Takedowns
+      if (t.lootTakaEarned > 0) {
+        nextTaka += t.lootTakaEarned
+      }
+      if (t.policeDownedCount > 0) {
+        gainedXp += t.policeDownedCount * 25
       }
 
       // Landmark discovery bonus!
@@ -283,13 +323,53 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nextToast = "GPS গন্তব্যে পৌঁছেছেন! (+১৫ XP)"
       }
 
+      // Crime & 1-5 Star Wanted Level Escalation
       var nextWantedStars = curr.wantedStars
       var nextWantedCd = curr.wantedCooldownSec
-      if (t.trafficHitEvent) {
-        nextWantedStars = (curr.wantedStars + 1).coerceAtMost(3)
-        nextWantedCd = 18
-        sound.playHorn()
-        nextToast = "সতর্কতা! ট্রাফিক দুর্ঘটনা (★$nextWantedStars ওয়ান্টেড)"
+      val addedCrimes = t.crimeCommittedCount + (if (t.trafficHitEvent) 1 else 0)
+      val nextCrimeCount = curr.crimeCount + addedCrimes
+      if (addedCrimes > 0) {
+        val nowMs = System.currentTimeMillis()
+        val canEscalate =
+          curr.wantedStars == 0 ||
+            t.trafficHitEvent ||
+            t.explosionTriggered ||
+            t.policeDownedCount > 0 ||
+            (nowMs - lastCrimeEscalationMs >= 950L)
+
+        if (canEscalate) {
+          lastCrimeEscalationMs = nowMs
+          val stepUp = if (t.explosionTriggered || t.policeDownedCount > 0) 2 else 1
+          val escalated = (curr.wantedStars + stepUp).coerceAtMost(5)
+          if (escalated > nextWantedStars) {
+            sound.playPoliceSiren()
+          } else if (t.trafficHitEvent) {
+            sound.playHorn()
+          }
+          nextWantedStars = escalated
+          nextWantedCd = 22 + nextWantedStars * 4
+          renderer.wantedStars = nextWantedStars
+          if (nextToast == null || t.trafficHitEvent || escalated > curr.wantedStars) {
+            nextToast = "সতর্কতা! ★$nextWantedStars পুলিশ অ্যালার্ট!"
+          }
+        } else {
+          nextWantedCd = maxOf(nextWantedCd, 22 + nextWantedStars * 4)
+        }
+      }
+
+      // Safe House Escape: entering an owned property clears Wanted Stars
+      if (nextWantedStars > 0 && curr.ownedProperties.isNotEmpty()) {
+        val atSafeHouse = BanglaWorldCatalog.properties.any { prop ->
+          curr.ownedProperties.contains(prop.id) &&
+            kotlin.math.hypot((t.playerX - prop.x).toDouble(), (t.playerZ - prop.z).toDouble()) < 14.0
+        }
+        if (atSafeHouse) {
+          nextWantedStars = 0
+          nextWantedCd = 0
+          renderer.wantedStars = 0
+          sound.playCoinOrMissionComplete()
+          nextToast = "নিজের বাড়ির নিরাপদ আশ্রয়ে পুলিশ অ্যালার্ট ক্লিয়ার!"
+        }
       }
 
       val (nextXp, nextLvl, levelUps) = applyXpGain(curr.xp, curr.level, gainedXp)
@@ -299,12 +379,67 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nextToast = "লেভেল আপ! Lv.$nextLvl (+৳${250 * levelUps}, +${5 * levelUps} জেমস)"
       }
 
+      val nextHealth = (curr.health + t.healthDelta).coerceIn(0f, curr.maxHealth)
+      if (nextHealth <= 0f) {
+        val penalty = if (nextTaka > 0) (nextTaka * 0.20f).roundToInt().coerceIn(1, nextTaka) else 0
+        nextTaka -= penalty
+        renderer.wantedStars = 0
+        renderer.isWasted = true
+        renderer.fireInput = false
+        renderer.activeMission = null
+        renderer.missionPickedUp = false
+        sound.playWasted()
+        val wastedState = curr.copy(
+          taka = nextTaka,
+          coins = nextCoins,
+          gems = nextGems,
+          xp = nextXp,
+          level = nextLvl,
+          health = 0f,
+          stamina = nextStamina,
+          fuel = nextFuel,
+          timeOfDayHours = t.timeOfDayHours,
+          playerX = t.playerX,
+          playerY = t.playerY,
+          playerZ = t.playerZ,
+          playerYawRad = t.playerYawRad,
+          currentSpeedKmh = 0,
+          currentZone = t.currentZone,
+          nearestLandmarkName = t.nearestLandmarkName,
+          currentVehicle = t.currentVehicle,
+          nearbyVehicle = t.nearbyVehicle,
+          nearTongStall = false,
+          nearFuelPump = false,
+          nearMetroStation = false,
+          ridingMetro = false,
+          gpsWaypointX = nextGpsX,
+          gpsWaypointZ = nextGpsZ,
+          gpsWaypointLabel = nextGpsLabel,
+          wantedStars = 0,
+          wantedCooldownSec = 0,
+          crimeCount = nextCrimeCount,
+          policePositions = emptyList(),
+          isWasted = true,
+          lastWastedPenaltyTaka = penalty,
+          completedMissionIds = nextCompleted,
+          discoveredLandmarkIds = nextDiscovered,
+          activeMission = null,
+          missionPickedUp = false,
+          missionTimeLeftSec = 0,
+          activeModal = HudModal.NONE,
+          toastMessage = null,
+        )
+        persistence.saveState(wastedState, lastDailyDay)
+        return@update wastedState
+      }
+
       val updated = curr.copy(
         taka = nextTaka,
         coins = nextCoins,
         gems = nextGems,
         xp = nextXp,
         level = nextLvl,
+        health = nextHealth,
         stamina = nextStamina,
         fuel = nextFuel,
         timeOfDayHours = t.timeOfDayHours,
@@ -326,6 +461,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         gpsWaypointLabel = nextGpsLabel,
         wantedStars = nextWantedStars,
         wantedCooldownSec = nextWantedCd,
+        crimeCount = nextCrimeCount,
+        policePositions = if (nextWantedStars <= 0) emptyList() else t.policePositions,
         completedMissionIds = nextCompleted,
         discoveredLandmarkIds = nextDiscovered,
         activeMission = nextMission,
@@ -337,6 +474,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nextCoins != curr.coins ||
         nextGems != curr.gems ||
         nextLvl != curr.level ||
+        nextCrimeCount != curr.crimeCount ||
         nextDiscovered != curr.discoveredLandmarkIds ||
         nextCompleted != curr.completedMissionIds
       ) {
@@ -346,11 +484,63 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  private fun syncCameraShowcaseMode(state: GameUiState) {
+    renderer.cameraShowcaseMode = when {
+      state.showIntroOverlay -> CameraShowcaseMode.INTRO_FLYOVER
+      state.showWelcomeOverlay -> CameraShowcaseMode.LOBBY_ORBIT
+      else -> CameraShowcaseMode.GAMEPLAY
+    }
+  }
+
+  fun finishIntro() {
+    _uiState.update { curr ->
+      val updated = curr.copy(showIntroOverlay = false)
+      syncCameraShowcaseMode(updated)
+      updated
+    }
+  }
+
   fun dismissWelcome() {
-    _uiState.update { it.copy(showWelcomeOverlay = false) }
+    _uiState.update { curr ->
+      val updated = curr.copy(
+        showIntroOverlay = false,
+        showWelcomeOverlay = false,
+        activeModal = HudModal.NONE,
+      )
+      syncCameraShowcaseMode(updated)
+      updated
+    }
+  }
+
+  fun returnToLobby() {
+    renderer.fireInput = false
+    _uiState.update { curr ->
+      val updated = curr.copy(
+        showIntroOverlay = false,
+        showWelcomeOverlay = true,
+        activeModal = HudModal.NONE,
+      )
+      syncCameraShowcaseMode(updated)
+      updated
+    }
+  }
+
+  fun replayIntro() {
+    renderer.fireInput = false
+    renderer.commandQueue.add(EngineCommand.RestartIntro)
+    _uiState.update { curr ->
+      val updated = curr.copy(
+        showIntroOverlay = true,
+        showWelcomeOverlay = true,
+        activeModal = HudModal.NONE,
+      )
+      syncCameraShowcaseMode(updated)
+      updated
+    }
   }
 
   fun openModal(modal: HudModal) {
+    renderer.fireInput = false
     _uiState.update { it.copy(activeModal = modal) }
   }
 
@@ -369,6 +559,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setAscend(value: Float) {
     renderer.ascendInput = value
+  }
+
+  fun setFiring(active: Boolean) {
+    renderer.fireInput = if (_uiState.value.isWasted) false else active
   }
 
   fun setNitroBoost(active: Boolean) {
@@ -398,6 +592,127 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun buyOrEquipWeapon(weapon: WeaponType) {
+    val curr = _uiState.value
+    if (curr.unlockedWeapons.contains(weapon)) {
+      renderer.equippedWeapon = weapon
+      _uiState.update {
+        val updated = it.copy(
+          equippedWeapon = weapon,
+          toastMessage = "${weapon.titleBn} সজ্জিত করা হয়েছে!",
+        )
+        persistence.saveState(updated, lastDailyDay)
+        updated
+      }
+    } else if (curr.taka >= weapon.priceTaka) {
+      sound.playCoinOrMissionComplete()
+      renderer.equippedWeapon = weapon
+      _uiState.update {
+        val (xp, lvl, _) = applyXpGain(it.xp, it.level, 35)
+        val updated = it.copy(
+          taka = it.taka - weapon.priceTaka,
+          xp = xp,
+          level = lvl,
+          unlockedWeapons = it.unlockedWeapons + weapon,
+          equippedWeapon = weapon,
+          toastMessage = "${weapon.titleBn} কেনা ও সজ্জিত হয়েছে!",
+        )
+        persistence.saveState(updated, lastDailyDay)
+        updated
+      }
+    } else {
+      _uiState.update {
+        it.copy(toastMessage = "${weapon.titleBn} কিনতে ৳${weapon.priceTaka} প্রয়োজন!")
+      }
+    }
+  }
+
+  fun cycleWeapon() {
+    val curr = _uiState.value
+    val unlockedOrdered = WeaponType.entries.filter { curr.unlockedWeapons.contains(it) }
+    if (unlockedOrdered.size <= 1) return
+    val idx = unlockedOrdered.indexOf(curr.equippedWeapon)
+    val nextWeapon = unlockedOrdered[(idx + 1) % unlockedOrdered.size]
+    renderer.equippedWeapon = nextWeapon
+    _uiState.update {
+      val updated = it.copy(
+        equippedWeapon = nextWeapon,
+        toastMessage = "অস্ত্র পরিবর্তন: ${nextWeapon.titleBn}",
+      )
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun buyMedkit() {
+    val curr = _uiState.value
+    if (curr.health >= curr.maxHealth && curr.stamina >= 100f) {
+      _uiState.update { it.copy(toastMessage = "আপনার স্বাস্থ্য ইতিমধ্যে ১০০% পূর্ণ আছে!") }
+      return
+    }
+    if (curr.taka < 150) {
+      _uiState.update { it.copy(toastMessage = "মেডকিটের জন্য ৳১৫০ প্রয়োজন!") }
+      return
+    }
+    sound.playCoinOrMissionComplete()
+    _uiState.update {
+      val updated = it.copy(
+        taka = it.taka - 150,
+        health = it.maxHealth,
+        stamina = 100f,
+        toastMessage = "মেডকিট ব্যবহার! স্বাস্থ্য ও স্ট্যামিনা ১০০%",
+      )
+      renderer.stamina = 100f
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun respawnAfterWasted() {
+    renderer.fireInput = false
+    renderer.isWasted = false
+    renderer.wantedStars = 0
+    renderer.stamina = 100f
+    renderer.commandQueue.add(EngineCommand.RespawnAtHospital)
+    _uiState.update {
+      val updated = it.copy(
+        isWasted = false,
+        health = it.maxHealth,
+        stamina = 100f,
+        wantedStars = 0,
+        wantedCooldownSec = 0,
+        policePositions = emptyList(),
+        activeModal = HudModal.NONE,
+        toastMessage = "ঢাকা মেডিকেল কলেজ হাসপাতাল থেকে সুস্থ হয়ে ফিরেছেন!",
+      )
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun clearWantedWithBail() {
+    val curr = _uiState.value
+    if (curr.wantedStars <= 0) return
+    val bailCost = curr.wantedStars * 250
+    if (curr.taka < bailCost) {
+      _uiState.update { it.copy(toastMessage = "থানা জামিনের জন্য ৳$bailCost প্রয়োজন!") }
+      return
+    }
+    sound.playCoinOrMissionComplete()
+    renderer.wantedStars = 0
+    _uiState.update {
+      val updated = it.copy(
+        taka = it.taka - bailCost,
+        wantedStars = 0,
+        wantedCooldownSec = 0,
+        policePositions = emptyList(),
+        toastMessage = "৳$bailCost জামিন দিয়ে পুলিশ অ্যালার্ট ক্লিয়ার করা হয়েছে!",
+      )
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
   fun drinkTeaAtTong() {
     val curr = _uiState.value
     if (curr.taka < 20) {
@@ -406,10 +721,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
     sound.playTeaSip()
     _uiState.update {
+      val healedHp = (it.health + 35f).coerceAtMost(it.maxHealth)
       val updated = it.copy(
         taka = it.taka - 20,
+        health = healedHp,
         stamina = 100f,
-        toastMessage = "টং দোকানের গরম চা পান সম্পন্ন! স্ট্যামিনা ১০০%",
+        toastMessage = "টং দোকানের গরম চা পান! (+৩৫ স্বাস্থ্য, ১০০% স্ট্যামিনা)",
       )
       renderer.stamina = 100f
       persistence.saveState(updated, lastDailyDay)
@@ -456,17 +773,32 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     if (mission.forceRain) {
       renderer.weatherMode = WeatherMode.RAIN
     }
+    val nextWanted = maxOf(curr.wantedStars, mission.startsWantedStars).coerceAtMost(5)
+    if (mission.startsWantedStars > 0) {
+      renderer.wantedStars = nextWanted
+      sound.playPoliceSiren()
+    }
     renderer.activeMission = mission
     renderer.missionPickedUp = false
     _uiState.update {
-      it.copy(
+      val updated = it.copy(
+        showIntroOverlay = false,
+        showWelcomeOverlay = false,
         activeMission = mission,
         missionPickedUp = false,
         missionTimeLeftSec = mission.timeLimitSec,
+        wantedStars = nextWanted,
+        wantedCooldownSec = if (nextWanted > 0) 26 + nextWanted * 4 else it.wantedCooldownSec,
         weather = if (mission.forceRain) WeatherMode.RAIN else it.weather,
         activeModal = HudModal.NONE,
-        toastMessage = "মিশন শুরু: ${mission.titleBn} — সবুজ মার্কারে যান!",
+        toastMessage = if (mission.startsWantedStars > 0) {
+          "হেইস্ট/অভিযান শুরু: ${mission.titleBn} — ★$nextWanted পুলিশ সতর্কতা!"
+        } else {
+          "মিশন শুরু: ${mission.titleBn} — সবুজ মার্কারে যান!"
+        },
       )
+      syncCameraShowcaseMode(updated)
+      updated
     }
   }
 
@@ -483,10 +815,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     if (curr.unlockedVehicles.contains(type)) {
       renderer.commandQueue.add(EngineCommand.SpawnVehicle(type))
       _uiState.update {
-        it.copy(
+        val updated = it.copy(
+          showIntroOverlay = false,
+          showWelcomeOverlay = false,
           activeModal = HudModal.NONE,
           toastMessage = "${type.titleBn} আপনার সামনে আনা হয়েছে!",
         )
+        syncCameraShowcaseMode(updated)
+        updated
       }
     } else if (useGems && type.priceGems > 0 && curr.gems >= type.priceGems) {
       sound.playCoinOrMissionComplete()
@@ -494,6 +830,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       _uiState.update {
         val (xp, lvl, _) = applyXpGain(it.xp, it.level, 40)
         val updated = it.copy(
+          showIntroOverlay = false,
+          showWelcomeOverlay = false,
           gems = it.gems - type.priceGems,
           xp = xp,
           level = lvl,
@@ -501,6 +839,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           activeModal = HudModal.NONE,
           toastMessage = "${type.titleBn} জেমস দিয়ে কেনা হয়েছে!",
         )
+        syncCameraShowcaseMode(updated)
         persistence.saveState(updated, lastDailyDay)
         updated
       }
@@ -510,6 +849,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       _uiState.update {
         val (xp, lvl, _) = applyXpGain(it.xp, it.level, 40)
         val updated = it.copy(
+          showIntroOverlay = false,
+          showWelcomeOverlay = false,
           taka = it.taka - type.priceTaka,
           xp = xp,
           level = lvl,
@@ -517,6 +858,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           activeModal = HudModal.NONE,
           toastMessage = "${type.titleBn} কেনা হয়েছে! এখন চালাতে পারেন।",
         )
+        syncCameraShowcaseMode(updated)
         persistence.saveState(updated, lastDailyDay)
         updated
       }
@@ -565,7 +907,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       }
       renderer.commandQueue.add(EngineCommand.TeleportTo(prop.x, prop.z + 5.5f))
       _uiState.update {
-        it.copy(activeModal = HudModal.NONE, toastMessage = "${prop.nameBn}-এ পৌঁছে গেছেন!")
+        val updated = it.copy(
+          showIntroOverlay = false,
+          showWelcomeOverlay = false,
+          activeModal = HudModal.NONE,
+          toastMessage = "${prop.nameBn}-এ পৌঁছে গেছেন!",
+        )
+        syncCameraShowcaseMode(updated)
+        updated
       }
       return
     }
@@ -661,6 +1010,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       "ach_3_vehicles" -> state.unlockedVehicles.size >= 4
       "ach_rich" -> state.taka >= 5000
       "ach_pilot" -> state.unlockedVehicles.contains(VehicleType.HELICOPTER) || state.unlockedVehicles.contains(VehicleType.PLANE)
+      "ach_tank_boss" -> state.unlockedVehicles.contains(VehicleType.TANK)
+      "ach_street_boss" -> state.crimeCount >= 10
       else -> false
     }
   }
@@ -699,7 +1050,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     if (curr.unlockedZones.contains(zone)) {
       renderer.commandQueue.add(EngineCommand.TeleportTo(zone.spawnX, zone.spawnZ))
       _uiState.update {
-        it.copy(activeModal = HudModal.NONE, toastMessage = "${zone.titleBn}-এ স্বাগতম!")
+        val updated = it.copy(
+          showIntroOverlay = false,
+          showWelcomeOverlay = false,
+          activeModal = HudModal.NONE,
+          toastMessage = "${zone.titleBn}-এ স্বাগতম!",
+        )
+        syncCameraShowcaseMode(updated)
+        updated
       }
       return
     }
@@ -713,11 +1071,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       renderer.commandQueue.add(EngineCommand.TeleportTo(zone.spawnX, zone.spawnZ))
       _uiState.update {
         val updated = it.copy(
+          showIntroOverlay = false,
+          showWelcomeOverlay = false,
           taka = it.taka - cost,
           unlockedZones = nextZones,
           activeModal = HudModal.NONE,
           toastMessage = "${zone.titleBn} আনলক হয়েছে!",
         )
+        syncCameraShowcaseMode(updated)
         persistence.saveState(updated, lastDailyDay)
         updated
       }
@@ -775,7 +1136,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
     renderer.commandQueue.add(EngineCommand.TeleportTo(lm.x, lm.z))
     _uiState.update {
-      it.copy(activeModal = HudModal.NONE, toastMessage = "${lm.nameBn}-এ পৌঁছে গেছেন!")
+      val updated = it.copy(
+        showIntroOverlay = false,
+        showWelcomeOverlay = false,
+        activeModal = HudModal.NONE,
+        toastMessage = "${lm.nameBn}-এ পৌঁছে গেছেন!",
+      )
+      syncCameraShowcaseMode(updated)
+      updated
     }
   }
 
@@ -1176,7 +1544,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
     renderer.commandQueue.add(EngineCommand.TeleportTo(entry.spawnX, entry.spawnZ))
     _uiState.update {
-      it.copy(activeModal = HudModal.NONE, toastMessage = "${entry.titleBn}-এ স্বাগতম!")
+      val updated = it.copy(
+        showIntroOverlay = false,
+        showWelcomeOverlay = false,
+        activeModal = HudModal.NONE,
+        toastMessage = "${entry.titleBn}-এ স্বাগতম!",
+      )
+      syncCameraShowcaseMode(updated)
+      updated
     }
   }
 }

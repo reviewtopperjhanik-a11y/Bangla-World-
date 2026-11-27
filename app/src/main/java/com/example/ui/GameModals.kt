@@ -228,13 +228,14 @@ fun MissionsModal(
 @Composable
 fun GarageAndOutfitModal(
   state: GameUiState,
+  initialTab: Int = 0,
   onBuyOrSpawnVehicle: (VehicleType, Boolean) -> Unit,
   onUpgradeSpeed: () -> Unit,
   onPropertyAction: (PropertyDefinition, Boolean) -> Unit,
   onBuyOrEquipOutfit: (OutfitType) -> Unit,
   onClose: () -> Unit,
 ) {
-  var selectedTab by remember { mutableIntStateOf(0) }
+  var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
   ModalContainer(
     title = "গ্যারেজ, বাড়ি ও পোশাক • ৳${state.taka} | \uD83E\uDE99${state.coins} | \uD83D\uDC8E${state.gems}",
     onClose = onClose,
@@ -442,6 +443,7 @@ fun GarageAndOutfitModal(
 @Composable
 fun MapAndZonesModal(
   state: GameUiState,
+  initialTab: Int = 0,
   onSelectZone: (WorldZone) -> Unit,
   onSetGpsWaypoint: (Float, Float, String) -> Unit,
   onClearGpsWaypoint: () -> Unit,
@@ -454,7 +456,7 @@ fun MapAndZonesModal(
   onClose: () -> Unit,
 ) {
   BackHandler { onClose() }
-  var selectedTab by remember { mutableIntStateOf(0) }
+  var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
   var selectedLandmark by remember(state.allLandmarks) {
     mutableStateOf(
       state.allLandmarks.minByOrNull {
@@ -1209,6 +1211,9 @@ private fun MapPackCard(
 @Composable
 fun SettingsAndUpdaterModal(
   state: GameUiState,
+  isInGameplay: Boolean = false,
+  onReplayIntro: () -> Unit = {},
+  onReturnToLobby: () -> Unit = {},
   onSetQuality: (GraphicsQuality) -> Unit,
   onToggleWeather: () -> Unit,
   onToggleDayNight: () -> Unit,
@@ -1221,6 +1226,37 @@ fun SettingsAndUpdaterModal(
 ) {
   ModalContainer(title = "সেটিংস ও GitHub আপডেটার", onClose = onClose) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      item {
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = Color(0xFF182A22),
+          border = androidx.compose.foundation.BorderStroke(1.dp, BanglaGold.copy(alpha = 0.55f)),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedButton(
+              onClick = onReplayIntro,
+              modifier = Modifier.weight(1f).height(48.dp).testTag("settings_replay_intro_button"),
+            ) {
+              Text("ইন্ট্রো আবার দেখুন", color = BanglaGold, fontWeight = FontWeight.Bold)
+            }
+            if (isInGameplay) {
+              Button(
+                onClick = onReturnToLobby,
+                colors = ButtonDefaults.buttonColors(containerColor = BanglaEmerald),
+                modifier = Modifier.weight(1f).height(48.dp).testTag("settings_return_lobby_button"),
+              ) {
+                Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("লবিতে ফিরে যান", fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+        }
+      }
+
       item {
         Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF1E2D26)) {
           Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -39,9 +39,53 @@ object DynamicMeshFactory {
       VehicleType.CAR to buildCar(0xFFD92B3A),
       VehicleType.BUS to buildBus(),
       VehicleType.BOAT to buildBoat(),
+      VehicleType.TANK to buildTank(),
       VehicleType.HELICOPTER to buildHelicopter(),
       VehicleType.PLANE to buildPlane(),
     )
+  }
+
+  fun buildPoliceCarMesh(): GpuMesh {
+    val mb = MeshBuilder(2048)
+    for (wx in listOf(-0.92f, 0.92f)) {
+      for (wz in listOf(-1.25f, 1.25f)) {
+        mb.addWheel(wx, 0.38f, wz, 0.38f, 0.24f, 0xFF15181C)
+      }
+    }
+    // Navy & White Police Cruiser body
+    mb.addBox(0f, 0.68f, 0f, 1.88f, 0.64f, 4.0f, 0xFF132238)
+    mb.addBox(0f, 0.72f, 0f, 1.90f, 0.30f, 1.8f, 0xFFF5F7F8) // White police doors
+    mb.addBox(0f, 1.25f, -0.22f, 1.58f, 0.56f, 2.0f, 0xFF263238) // Cabin glass
+    mb.addBox(0f, 1.54f, -0.22f, 1.54f, 0.10f, 1.8f, 0xFFF5F7F8) // White roof
+    // Red & Blue Lightbar
+    mb.addBox(-0.34f, 1.66f, -0.18f, 0.52f, 0.14f, 0.26f, 0xFFFF1744)
+    mb.addBox(0.34f, 1.66f, -0.18f, 0.52f, 0.14f, 0.26f, 0xFF2979FF)
+    // Headlights & Taillights
+    mb.addBox(-0.62f, 0.72f, 2.02f, 0.34f, 0.18f, 0.08f, 0xFFFFF59D)
+    mb.addBox(0.62f, 0.72f, 2.02f, 0.34f, 0.18f, 0.08f, 0xFFFFF59D)
+    mb.addBox(-0.62f, 0.72f, -2.02f, 0.34f, 0.18f, 0.08f, 0xFFFF5252)
+    mb.addBox(0.62f, 0.72f, -2.02f, 0.34f, 0.18f, 0.08f, 0xFFFF5252)
+    return mb.buildGpuMesh()
+  }
+
+  fun buildWeaponMesh(): GpuMesh {
+    val mb = MeshBuilder(256)
+    mb.addBox(0f, 0f, 0.22f, 0.09f, 0.11f, 0.52f, 0xFF21262D)
+    mb.addBox(0f, -0.09f, 0.04f, 0.08f, 0.16f, 0.12f, 0xFF3E2723)
+    return mb.buildGpuMesh()
+  }
+
+  fun buildBulletMesh(): GpuMesh {
+    val mb = MeshBuilder(128)
+    mb.addBox(0f, 0f, 0f, 0.16f, 0.16f, 0.52f, 0xFFFFFFFF)
+    return mb.buildGpuMesh()
+  }
+
+  fun buildExplosionMesh(): GpuMesh {
+    val mb = MeshBuilder(512)
+    mb.addDome(0f, 0f, 0f, 1.0f, 10, 5, 0xFFFF6D00)
+    mb.addDome(0f, 0.1f, 0f, 0.65f, 8, 4, 0xFFFFEA00)
+    return mb.buildGpuMesh()
   }
 
   fun buildMetroTrainMesh(): GpuMesh {
@@ -244,6 +288,33 @@ object DynamicMeshFactory {
     mb.addBox(0f, 0.35f, 0f, 1.85f, 0.65f, 4.4f, 0xFFF5F7F8)
     mb.addBox(0f, 0.72f, 0.2f, 1.65f, 0.22f, 3.8f, 0xFFE65100) // Orange racing stripe
     mb.addBox(0f, 1.05f, 0.55f, 1.35f, 0.55f, 0.8f, 0xFF263238) // Windshield
+    return VehicleMeshSet(mb.buildGpuMesh())
+  }
+
+  private fun buildTank(): VehicleMeshSet {
+    val mb = MeshBuilder(2048)
+    val oliveArmor = 0xFF4B5B32
+    val darkOlive = 0xFF364223
+    val trackDark = 0xFF1B1E22
+    // Left & Right Armored Caterpillar Treads
+    mb.addBox(-1.32f, 0.42f, 0f, 0.58f, 0.78f, 4.9f, trackDark)
+    mb.addBox(1.32f, 0.42f, 0f, 0.58f, 0.78f, 4.9f, trackDark)
+    for (wz in listOf(-1.9f, -0.95f, 0f, 0.95f, 1.9f)) {
+      mb.addWheel(-1.32f, 0.38f, wz, 0.36f, 0.62f, 0xFF2D3238)
+      mb.addWheel(1.32f, 0.38f, wz, 0.36f, 0.62f, 0xFF2D3238)
+    }
+    // Lower & Upper Armored Hull
+    mb.addBox(0f, 0.82f, 0f, 2.25f, 0.72f, 4.65f, oliveArmor)
+    mb.addBox(0f, 1.18f, -0.8f, 2.05f, 0.24f, 2.2f, darkOlive) // Rear engine deck
+    // Turret & Commander Hatch
+    mb.addBox(0f, 1.52f, 0.15f, 1.72f, 0.68f, 2.25f, oliveArmor)
+    mb.addBox(-0.35f, 1.92f, -0.15f, 0.56f, 0.18f, 0.56f, darkOlive)
+    // Heavy 120mm Cannon Barrel pointing +Z
+    mb.addBox(0f, 1.56f, 2.45f, 0.22f, 0.22f, 2.85f, darkOlive)
+    mb.addBox(0f, 1.56f, 3.85f, 0.30f, 0.30f, 0.32f, 0xFF1F2429) // Muzzle brake
+    // Front tactical headlight
+    mb.addBox(-0.78f, 1.05f, 2.34f, 0.26f, 0.18f, 0.08f, 0xFFFFF59D)
+    mb.addBox(0.78f, 1.05f, 2.34f, 0.26f, 0.18f, 0.08f, 0xFFFFF59D)
     return VehicleMeshSet(mb.buildGpuMesh())
   }
 

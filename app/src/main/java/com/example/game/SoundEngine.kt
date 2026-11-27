@@ -31,6 +31,30 @@ class SoundEngine {
     playSequence(listOf(440.0 to 70, 587.33 to 120))
   }
 
+  fun playGunshot(isHeavy: Boolean = false) {
+    if (!enabled) return
+    if (isHeavy) {
+      playSequence(listOf(150.0 to 90, 95.0 to 130))
+    } else {
+      playSequence(listOf(680.0 to 35, 220.0 to 65))
+    }
+  }
+
+  fun playExplosion() {
+    if (!enabled) return
+    playSequence(listOf(125.0 to 110, 82.0 to 160, 58.0 to 190))
+  }
+
+  fun playPoliceSiren() {
+    if (!enabled) return
+    playSequence(listOf(720.0 to 130, 540.0 to 140, 740.0 to 130))
+  }
+
+  fun playWasted() {
+    if (!enabled) return
+    playSequence(listOf(392.0 to 160, 349.23 to 160, 293.66 to 220, 220.0 to 340))
+  }
+
   private fun playSequence(notes: List<Pair<Double, Int>>) {
     thread(isDaemon = true) {
       val sampleRate = 22050
