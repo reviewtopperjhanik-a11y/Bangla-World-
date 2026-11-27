@@ -25,19 +25,23 @@ jobs:
         with:
           fetch-depth: 15
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21 (Required by AGP 9.1 & Gradle 9.3)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
-      - name: Accept Android SDK licenses
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 36.1 & accept licenses
         run: |
-          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          fi
+          set +o pipefail
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          yes | sdkmanager "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" > /dev/null || \
+            yes | sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null
 
-      - name: Set up Gradle
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
@@ -58,6 +62,7 @@ jobs:
 
       - name: Generate version & short release notes
         run: |
+          set +o pipefail
           VERSION_CODE="${{ github.run_number }}"
           VERSION_NAME="1.0.${{ github.run_number }}"
           TAG_NAME="v${VERSION_NAME}"
@@ -65,25 +70,39 @@ jobs:
           echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
           echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
 
-          COMMITS=$(git log -n 4 --no-merges --pretty=format:"- %s" | cut -c1-90)
+          COMMITS=$(git log -n 4 --no-merges --pretty=format:"- %s" 2>/dev/null | cut -c1-90 || true)
           if [ -z "$COMMITS" ]; then
             COMMITS="- নতুন পারফরম্যান্স উন্নতি ও বাগ ফিক্স"
           fi
 
           printf "**Bangla World %s** (Build #%s)\n\n**নতুন আপডেট:**\n%s\n" "$TAG_NAME" "$VERSION_CODE" "$COMMITS" > release_notes.md
 
-      - name: Run unit tests & build APK
+      - name: Build Debug APK
         run: |
-          gradle :app:testDebugUnitTest :app:assembleDebug \
-            -PappVersionCode="${VERSION_CODE}" \
-            -PappVersionName="${VERSION_NAME}" \
+          gradle :app:assembleDebug \
+            -PappVersionCode="${{ env.VERSION_CODE }}" \
+            -PappVersionName="${{ env.VERSION_NAME }}" \
             -PgithubRepo="${{ github.repository }}" \
-            --no-daemon
+            --no-daemon \
+            --max-workers=2 \
+            --no-configuration-cache \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+
+      - name: Run Unit Tests
+        run: |
+          gradle :app:testDebugUnitTest \
+            -PappVersionCode="${{ env.VERSION_CODE }}" \
+            -PappVersionName="${{ env.VERSION_NAME }}" \
+            -PgithubRepo="${{ github.repository }}" \
+            --no-daemon \
+            --max-workers=2 \
+            --no-configuration-cache \
+            -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
       - name: Package APK with versioned filename
         run: |
           mkdir -p release-apk
-          cp app/build/outputs/apk/debug/app-debug.apk "release-apk/BanglaWorld-${TAG_NAME}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "release-apk/BanglaWorld-${{ env.TAG_NAME }}.apk"
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
