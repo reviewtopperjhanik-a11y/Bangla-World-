@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-11-27",
+  "packs": [
+    {
+      "id": "north_bengal",
+      "titleBn": "উত্তরবঙ্গ ও ময়মনসিংহ",
+      "subtitleBn": "শশী লজ, পুঠিয়া রাজবাড়ি, মহাস্থানগড় ও তাজহাট রাজবাড়ি",
+      "version": 1,
+      "sizeBytes": 1420,
+      "file": "north_bengal.json",
+      "builtInZone": "NORTH_BENGAL",
+      "accentHex": "0xFFE65100",
+      "previewTagBn": "ঐতিহ্য ও রাজবাড়ি",
+      "spawnX": -460.0,
+      "spawnZ": -20.0
+    },
+    {
+      "id": "sylhet",
+      "titleBn": "সিলেট ও চা বাগান",
+      "subtitleBn": "কীন ব্রিজ, সুরমা নদী, মালনীছড়া চা বাগান ও জাফলং",
+      "version": 1,
+      "sizeBytes": 1360,
+      "file": "sylhet.json",
+      "builtInZone": "SYLHET",
+      "accentHex": "0xFF558B2F",
+      "previewTagBn": "পাহাড় ও চা বাগান",
+      "spawnX": 440.0,
+      "spawnZ": -110.0
+    },
+    {
+      "id": "padma_sundarbans",
+      "titleBn": "পদ্মা, খুলনা ও সুন্দরবন",
+      "subtitleBn": "পদ্মা সেতু, ষাট গম্বুজ, বরিশাল, কুয়াকাটা ও ম্যানগ্রোভ",
+      "version": 1,
+      "sizeBytes": 1580,
+      "file": "padma_sundarbans.json",
+      "builtInZone": "PADMA_SUNDARBANS",
+      "accentHex": "0xFF1B8A8F",
+      "previewTagBn": "নদী ও ম্যানগ্রোভ",
+      "spawnX": 0.0,
+      "spawnZ": 260.0
+    },
+    {
+      "id": "bandarban_ctg",
+      "titleBn": "কুমিল্লা, চট্টগ্রাম ও বান্দরবান",
+      "subtitleBn": "ময়নামতি, কর্ণফুলী বন্দর শহর ও বান্দরবান নীলগিরি",
+      "version": 1,
+      "sizeBytes": 1490,
+      "file": "bandarban_ctg.json",
+      "builtInZone": "BANDARBAN_SYLHET",
+      "accentHex": "0xFF2E7D32",
+      "previewTagBn": "বন্দর ও মেঘের পাহাড়",
+      "spawnX": 460.0,
+      "spawnZ": 310.0
+    },
+    {
+      "id": "coxs_bazar",
+      "titleBn": "কক্সবাজার ও সেন্টমার্টিন",
+      "subtitleBn": "মেরিন ড্রাইভ, দীর্ঘ সমুদ্র সৈকত ও প্রবাল দ্বীপ",
+      "version": 1,
+      "sizeBytes": 1390,
+      "file": "coxs_bazar.json",
+      "builtInZone": "COXS_BAZAR",
+      "accentHex": "0xFFF4B400",
+      "previewTagBn": "সমুদ্র সৈকত ও দ্বীপ",
+      "spawnX": 580.0,
+      "spawnZ": 820.0
+    },
+    {
+      "id": "narayanganj_sonargaon",
+      "titleBn": "নারায়ণগঞ্জ ও সোনারগাঁও",
+      "subtitleBn": "পানাম নগর, গোয়ালদী মসজিদ ও শীতলক্ষ্যা নদীবন্দর (নতুন শহর)",
+      "version": 1,
+      "sizeBytes": 4250,
+      "file": "narayanganj_sonargaon.json",
+      "builtInZone": null,
+      "accentHex": "0xFFD84315",
+      "previewTagBn": "নতুন কাস্টম শহর",
+      "spawnX": 300.0,
+      "spawnZ": 255.0
+    }
+  ]
+}

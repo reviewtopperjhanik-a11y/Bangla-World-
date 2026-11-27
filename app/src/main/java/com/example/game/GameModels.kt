@@ -100,6 +100,7 @@ data class LandmarkInfo(
   val z: Float,
   val radius: Float = 32f,
   val colorHex: Long,
+  val customPackId: String? = null,
 )
 
 data class MissionDefinition(
@@ -117,6 +118,7 @@ data class MissionDefinition(
   val timeLimitSec: Int,
   val forceRain: Boolean = false,
   val zone: WorldZone = WorldZone.DHAKA,
+  val customPackId: String? = null,
 )
 
 enum class GraphicsQuality(val labelBn: String) {
@@ -193,6 +195,14 @@ data class GameUiState(
   val equippedOutfit: OutfitType = OutfitType.CASUAL,
   val ownedProperties: Set<String> = emptySet(),
   val unlockedZones: Set<WorldZone> = setOf(WorldZone.DHAKA),
+  val installedPackIds: Set<String> = setOf(BuiltInMapPackCatalog.BASE_PACK_ID),
+  val mapPacks: List<MapPackUiItem> = emptyList(),
+  val isRefreshingManifest: Boolean = false,
+  val manifestStatusMessage: String = "GitHub থেকে নতুন শহর ও ম্যাপ প্যাক ডাউনলোড করুন।",
+  val downloadedStorageLabel: String = "বেস",
+  val customPacks: List<CustomCityPackData> = emptyList(),
+  val customLandmarks: List<LandmarkInfo> = emptyList(),
+  val customMissions: List<MissionDefinition> = emptyList(),
   val completedMissionIds: Set<String> = emptySet(),
   val discoveredLandmarkIds: Set<String> = emptySet(),
   val claimedAchievementIds: Set<String> = emptySet(),
@@ -204,6 +214,22 @@ data class GameUiState(
   val githubRepo: String = BuildConfig.DEFAULT_GITHUB_REPO,
   val updateState: UpdateCheckState = UpdateCheckState(),
 ) {
+  val installedZones: Set<WorldZone>
+    get() = buildSet {
+      add(WorldZone.DHAKA)
+      for (zone in WorldZone.entries) {
+        if (installedPackIds.contains(BuiltInMapPackCatalog.packIdForZone(zone))) {
+          add(zone)
+        }
+      }
+    }
+
+  val allLandmarks: List<LandmarkInfo>
+    get() = BanglaWorldCatalog.landmarks + customLandmarks
+
+  val allMissions: List<MissionDefinition>
+    get() = BanglaWorldCatalog.missions + customMissions
+
   val playerRankTitleBn: String
     get() = when {
       level >= 10 -> "বাংলা ওয়ার্ল্ড কিংবদন্তি"
@@ -384,6 +410,9 @@ object BanglaWorldCatalog {
     LandmarkInfo("lalbagh", "লালবাগ কেল্লা", WorldZone.DHAKA, -110f, 48f, 34f, 0xFFA44A3F),
     LandmarkInfo("ahsan_manzil", "আহসান মঞ্জিল ও সদরঘাট", WorldZone.DHAKA, -55f, 182f, 34f, 0xFFD86C70),
     LandmarkInfo("airport", "শাহজালাল আন্তর্জাতিক বিমানবন্দর", WorldZone.DHAKA, -195f, -215f, 44f, 0xFF90A4AE),
+    LandmarkInfo("dhaka_stadium", "মিরপুর জাতীয় ক্রিকেট স্টেডিয়াম", WorldZone.DHAKA, -194f, 36f, 34f, 0xFF008751),
+    LandmarkInfo("shapla_chattar", "মতিঝিল শাপলা চত্বর", WorldZone.DHAKA, 178f, 60f, 26f, 0xFFF4B400),
+    LandmarkInfo("baitul_mukarram", "বায়তুল মোকাররম ও গুলিস্তান", WorldZone.DHAKA, 120f, 158f, 28f, 0xFFECEFF1),
     // North Bengal & Mymensingh
     LandmarkInfo("mymensingh_shashi", "ময়মনসিংহ শশী লজ", WorldZone.NORTH_BENGAL, -68f, -395f, 32f, 0xFFE91E63),
     LandmarkInfo("rajshahi_puthia", "রাজশাহী পুঠিয়া রাজবাড়ি", WorldZone.NORTH_BENGAL, -498f, -55f, 34f, 0xFFF3EFE6),
@@ -458,6 +487,30 @@ object BanglaWorldCatalog {
       rewardCoins = 55,
       rewardGems = 4,
       timeLimitSec = 125,
+    ),
+    MissionDefinition(
+      id = "m_dhaka_stadium",
+      titleBn = "মিরপুর স্টেডিয়াম শাটল",
+      descriptionBn = "ফার্মগেট মেট্রো স্টেশন থেকে ক্রিকেট ভক্তদের নিয়ে মিরপুর জাতীয় স্টেডিয়ামে পৌঁছে দিন।",
+      requiredVehicle = null,
+      pickupX = -32f, pickupZ = 25f,
+      dropX = -156f, dropZ = 36f,
+      rewardTaka = 550,
+      rewardCoins = 35,
+      rewardGems = 3,
+      timeLimitSec = 115,
+    ),
+    MissionDefinition(
+      id = "m_dhaka_motijheel",
+      titleBn = "মতিঝিল বাণিজ্যিক এক্সপ্রেস",
+      descriptionBn = "শাপলা চত্বর থেকে জরুরি ফাইল নিয়ে বায়তুল মোকাররম মার্কেটে পৌঁছে দিন।",
+      requiredVehicle = null,
+      pickupX = 178f, pickupZ = 78f,
+      dropX = 120f, dropZ = 140f,
+      rewardTaka = 700,
+      rewardCoins = 45,
+      rewardGems = 3,
+      timeLimitSec = 110,
     ),
     MissionDefinition(
       id = "m_rajshahi_mango",

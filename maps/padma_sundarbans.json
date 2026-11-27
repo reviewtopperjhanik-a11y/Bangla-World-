@@ -1,0 +1,9 @@
+{
+  "id": "padma_sundarbans",
+  "titleBn": "পদ্মা, খুলনা ও সুন্দরবন",
+  "version": 1,
+  "builtInZone": "PADMA_SUNDARBANS",
+  "bounds": { "minX": -520.0, "maxX": 350.0, "minZ": 255.0, "maxZ": 1190.0 },
+  "landmarksCount": 6,
+  "missionsCount": 2
+}

@@ -1,0 +1,9 @@
+{
+  "id": "coxs_bazar",
+  "titleBn": "কক্সবাজার ও সেন্টমার্টিন",
+  "version": 1,
+  "builtInZone": "COXS_BAZAR",
+  "bounds": { "minX": 495.0, "maxX": 890.0, "minZ": 660.0, "maxZ": 1190.0 },
+  "landmarksCount": 2,
+  "missionsCount": 1
+}

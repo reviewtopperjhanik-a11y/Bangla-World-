@@ -39,6 +39,10 @@ class GamePersistence(context: Context) {
         ?.toSet()
         ?: setOf(WorldZone.DHAKA)
 
+    val installedPackIds =
+      (prefs.getStringSet("installed_pack_ids", null)?.toSet() ?: emptySet()) +
+        BuiltInMapPackCatalog.BASE_PACK_ID
+
     val ownedProperties = prefs.getStringSet("owned_properties", emptySet()) ?: emptySet()
     val completedMissions = prefs.getStringSet("completed_missions", emptySet()) ?: emptySet()
     val discoveredLandmarks = prefs.getStringSet("discovered_landmarks", emptySet()) ?: emptySet()
@@ -49,11 +53,12 @@ class GamePersistence(context: Context) {
         ?: GraphicsQuality.MEDIUM
     val sound = prefs.getBoolean("sound", true)
     val savedRepo = prefs.getString("github_repo", null).orEmpty().trim()
+    val defaultRepo = BuildConfig.DEFAULT_GITHUB_REPO.ifBlank { "reviewtopperjhanik-a11y/Bangla-World-" }
     val repo =
       if (savedRepo.isNotBlank() && savedRepo != "bangla-world/bangla-world-apk") {
         savedRepo
       } else {
-        BuildConfig.DEFAULT_GITHUB_REPO
+        defaultRepo
       }
 
     return SavedProgress(
@@ -70,6 +75,7 @@ class GamePersistence(context: Context) {
       equippedOutfit = equippedOutfit,
       ownedProperties = ownedProperties,
       unlockedZones = zones,
+      installedPackIds = installedPackIds,
       completedMissionIds = completedMissions,
       discoveredLandmarkIds = discoveredLandmarks,
       claimedAchievementIds = claimedAchievements,
@@ -94,6 +100,7 @@ class GamePersistence(context: Context) {
       .putString("equipped_outfit", state.equippedOutfit.name)
       .putStringSet("owned_properties", state.ownedProperties)
       .putStringSet("unlocked_zones", state.unlockedZones.map { it.name }.toSet())
+      .putStringSet("installed_pack_ids", state.installedPackIds)
       .putStringSet("completed_missions", state.completedMissionIds)
       .putStringSet("discovered_landmarks", state.discoveredLandmarkIds)
       .putStringSet("claimed_achievements", state.claimedAchievementIds)
@@ -118,6 +125,7 @@ data class SavedProgress(
   val equippedOutfit: OutfitType,
   val ownedProperties: Set<String>,
   val unlockedZones: Set<WorldZone>,
+  val installedPackIds: Set<String>,
   val completedMissionIds: Set<String>,
   val discoveredLandmarkIds: Set<String>,
   val claimedAchievementIds: Set<String>,

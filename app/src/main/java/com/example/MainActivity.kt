@@ -475,6 +475,11 @@ fun BanglaWorldScreen(
         onSetGpsWaypoint = { x, z, label -> viewModel.setGpsWaypoint(x, z, label) },
         onClearGpsWaypoint = { viewModel.clearGpsWaypoint() },
         onTravelToLandmark = { viewModel.travelToLandmark(it) },
+        onRefreshManifest = { viewModel.refreshMapManifest() },
+        onDownloadPack = { viewModel.downloadMapPack(it) },
+        onCancelPackDownload = { viewModel.cancelMapPackDownload(it) },
+        onDeletePack = { viewModel.deleteMapPack(it) },
+        onTravelToPack = { viewModel.travelToMapPack(it) },
         onClose = { viewModel.openModal(HudModal.NONE) },
       )
       HudModal.REWARDS_PROFILE -> RewardsAndProfileModal(

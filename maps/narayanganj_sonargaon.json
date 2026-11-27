@@ -1,0 +1,67 @@
+{
+  "id": "narayanganj_sonargaon",
+  "titleBn": "নারায়ণগঞ্জ ও সোনারগাঁও",
+  "subtitleBn": "পানাম নগর, গোয়ালদী মসজিদ ও শীতলক্ষ্যা নদীবন্দর",
+  "version": 1,
+  "builtInZone": null,
+  "spawnX": 300.0,
+  "spawnZ": 255.0,
+  "accentHex": "0xFFD84315",
+  "bounds": { "minX": 245.0, "maxX": 405.0, "minZ": 205.0, "maxZ": 345.0 },
+  "terrainPatches": [
+    { "cx": 325.0, "cy": -0.35, "cz": 275.0, "sx": 156.0, "sy": 0.72, "sz": 136.0, "colorHex": "0xFF4F8745", "isWater": false },
+    { "cx": 265.0, "cy": -0.42, "cz": 308.0, "sx": 34.0, "sy": 0.30, "sz": 62.0, "colorHex": "0xFF1F6E7D", "isWater": true },
+    { "cx": 322.0, "cy": -0.10, "cz": 304.0, "sx": 26.0, "sy": 0.25, "sz": 22.0, "colorHex": "0xFF217A8A", "isWater": true }
+  ],
+  "roads": [
+    { "cx": 320.0, "cz": 255.0, "len": 130.0, "width": 9.5, "alongZ": false },
+    { "cx": 295.0, "cz": 265.0, "len": 115.0, "width": 9.0, "alongZ": true }
+  ],
+  "buildings": [
+    { "type": "palace", "cx": 326.0, "cy": 0.0, "cz": 238.0, "sx": 14.0, "sy": 8.5, "sz": 10.0, "colorHex": "0xFFA84A3A", "accentHex": "0xFFEFEBE9", "collidable": true },
+    { "type": "palace", "cx": 348.0, "cy": 0.0, "cz": 238.0, "sx": 14.0, "sy": 9.5, "sz": 10.0, "colorHex": "0xFFB55645", "accentHex": "0xFFF3EFE6", "collidable": true },
+    { "type": "palace", "cx": 370.0, "cy": 0.0, "cz": 238.0, "sx": 13.0, "sy": 8.0, "sz": 10.0, "colorHex": "0xFF9E4738", "accentHex": "0xFFE5DED0", "collidable": true },
+    { "type": "palace", "cx": 326.0, "cy": 0.0, "cz": 272.0, "sx": 14.0, "sy": 8.5, "sz": 10.0, "colorHex": "0xFFB55645", "accentHex": "0xFFF3EFE6", "collidable": true },
+    { "type": "palace", "cx": 348.0, "cy": 0.0, "cz": 272.0, "sx": 14.0, "sy": 10.0, "sz": 10.0, "colorHex": "0xFFA84A3A", "accentHex": "0xFFEFEBE9", "collidable": true },
+    { "type": "dome_mosque", "cx": 374.0, "cy": 0.0, "cz": 276.0, "sx": 13.0, "sy": 7.5, "sz": 13.0, "colorHex": "0xFF9E4738", "accentHex": "0xFFD84315", "collidable": true },
+    { "type": "box", "cx": 278.0, "cy": 0.0, "cz": 234.0, "sx": 11.0, "sy": 13.0, "sz": 10.0, "colorHex": "0xFFE8DFCA", "accentHex": "0xFF90A4AE", "collidable": true },
+    { "type": "tong_stall", "cx": 284.0, "cy": 0.0, "cz": 244.0, "sx": 3.0, "sy": 2.6, "sz": 2.2, "colorHex": "0xFF8D6E63", "accentHex": "0xFF546E7A", "collidable": true },
+    { "type": "fuel_pump", "cx": 283.0, "cy": 0.0, "cz": 272.0, "sx": 6.5, "sy": 4.0, "sz": 4.8, "colorHex": "0xFFD92B3A", "accentHex": "0xFF008751", "collidable": true },
+    { "type": "tree_cluster", "cx": 310.0, "cy": 0.0, "cz": 225.0, "sx": 4.0, "sy": 5.0, "sz": 4.0, "colorHex": "0xFF2E7D32", "accentHex": "0xFF5D4037", "collidable": true },
+    { "type": "tree_cluster", "cx": 362.0, "cy": 0.0, "cz": 298.0, "sx": 4.0, "sy": 5.0, "sz": 4.0, "colorHex": "0xFFE53935", "accentHex": "0xFF5D4037", "collidable": true },
+    { "type": "tree_cluster", "cx": 275.0, "cy": 0.0, "cz": 288.0, "sx": 4.0, "sy": 5.0, "sz": 4.0, "colorHex": "0xFF2E7D32", "accentHex": "0xFF5D4037", "collidable": true }
+  ],
+  "landmarks": [
+    { "id": "panam_nagar", "nameBn": "পানাম নগর (সোনারগাঁও)", "x": 348.0, "z": 255.0, "radius": 34.0, "colorHex": "0xFFD84315" },
+    { "id": "narayanganj_port", "nameBn": "নারায়ণগঞ্জ শীতলক্ষ্যা ঘাট", "x": 282.0, "z": 295.0, "radius": 30.0, "colorHex": "0xFF1F6E7D" }
+  ],
+  "missions": [
+    {
+      "id": "m_sonargaon_heritage",
+      "titleBn": "পানাম নগর ঐতিহ্য ভ্রমণ",
+      "descriptionBn": "নারায়ণগঞ্জ ঘাট থেকে পর্যটক তুলে ঐতিহাসিক পানাম নগরের গোয়ালদী মোড়ে পৌঁছে দিন।",
+      "requiredVehicle": null,
+      "pickupX": 295.0,
+      "pickupZ": 285.0,
+      "dropX": 365.0,
+      "dropZ": 255.0,
+      "rewardTaka": 1150,
+      "rewardCoins": 60,
+      "rewardGems": 5,
+      "timeLimitSec": 110
+    }
+  ],
+  "vehicles": [
+    { "type": "RICKSHAW", "x": 298.0, "z": 248.0, "yawDeg": 90.0 },
+    { "type": "CNG", "x": 336.0, "z": 258.0, "yawDeg": -90.0 }
+  ],
+  "npcs": [
+    { "startX": 318.0, "startZ": 251.0, "endX": 368.0, "endZ": 251.0, "walkSpeed": 2.2, "shirtHex": "0xFFF4EDE0", "pantsHex": "0xFF1F3A5F" },
+    { "startX": 290.0, "startZ": 240.0, "endX": 290.0, "endZ": 285.0, "walkSpeed": 2.4, "shirtHex": "0xFF008751", "pantsHex": "0xFF263238" }
+  ],
+  "collectibles": [
+    { "id": 1001, "x": 325.0, "z": 255.0, "isGem": false },
+    { "id": 1002, "x": 348.0, "z": 255.0, "isGem": true },
+    { "id": 1003, "x": 295.0, "z": 295.0, "isGem": false }
+  ]
+}

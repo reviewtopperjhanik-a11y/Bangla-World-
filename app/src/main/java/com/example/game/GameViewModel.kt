@@ -9,6 +9,8 @@ import com.example.engine.BanglaWorldRenderer
 import com.example.engine.EngineCommand
 import com.example.engine.EngineTelemetry
 import com.example.engine.MissionProgressEvent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +22,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   private val persistence = GamePersistence(application)
   private val sound = SoundEngine()
   private val updater = GitHubUpdater()
+  private val mapPackManager = MapPackManager(application)
+  private val downloadJobs = mutableMapOf<String, Job>()
 
   private val _uiState = MutableStateFlow(GameUiState())
   val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
@@ -33,6 +37,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     lastDailyDay = saved.lastDailyDay
     val todayDay = currentEpochDay()
     val dailyAvailable = saved.lastDailyDay < todayDay
+
+    val diskPacks = mapPackManager.getInstalledPackIdsOnDisk()
+    val installedPackIds = saved.installedPackIds + diskPacks + BuiltInMapPackCatalog.BASE_PACK_ID
+    val installedCustomPacks = mapPackManager.loadAllInstalledCustomPacks()
+    val cachedManifest = mapPackManager.loadCachedManifestEntries()
+    val initialMapPacks = buildMapPackItems(cachedManifest, installedPackIds)
+    val storageLabel = MapPackManager.formatSizeLabel(mapPackManager.getInstalledStorageBytes())
 
     _uiState.update {
       it.copy(
@@ -49,6 +60,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         equippedOutfit = saved.equippedOutfit,
         ownedProperties = saved.ownedProperties,
         unlockedZones = saved.unlockedZones,
+        installedPackIds = installedPackIds,
+        mapPacks = initialMapPacks,
+        downloadedStorageLabel = storageLabel,
+        customPacks = installedCustomPacks,
+        customLandmarks = buildCustomLandmarks(installedCustomPacks),
+        customMissions = buildCustomMissions(installedCustomPacks),
         completedMissionIds = saved.completedMissionIds,
         discoveredLandmarkIds = saved.discoveredLandmarkIds,
         claimedAchievementIds = saved.claimedAchievementIds,
@@ -65,6 +82,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     if (saved.githubRepo.isNotBlank()) {
       checkForGithubUpdate(silent = true)
+      refreshMapManifest(silent = true)
     }
 
     // Mission timer & Wanted Stars cooldown loop (1s tick)
@@ -157,6 +175,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     renderer.graphicsQuality = state.graphicsQuality
     renderer.equippedOutfit = state.equippedOutfit
     renderer.unlockedZones = state.unlockedZones
+    renderer.installedZones = state.installedZones
+    renderer.customPacks = state.customPacks
     renderer.ownedProperties = state.ownedProperties
     renderer.vehicleSpeedLevel = state.vehicleSpeedLevel
     renderer.weatherMode = state.weather
@@ -245,7 +265,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         renderer.missionPickedUp = false
       }
 
-      if (t.zoneBlockedEvent != null) {
+      if (t.zoneNotDownloadedEvent != null) {
+        nextToast = "${t.zoneNotDownloadedEvent.titleBn} ম্যাপ ডাউনলোড করা নেই! ম্যাপ মেনু থেকে ডাউনলোড করুন।"
+      } else if (t.zoneBlockedEvent != null) {
         nextToast = "${t.zoneBlockedEvent.titleBn} লক করা আছে! ম্যাপ থেকে আনলক করুন।"
       }
 
@@ -416,9 +438,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun startMission(mission: MissionDefinition) {
     val curr = _uiState.value
-    if (!curr.unlockedZones.contains(mission.zone)) {
-      _uiState.update { it.copy(toastMessage = "আগে ${mission.zone.titleBn} জোন আনলক করুন!") }
-      return
+    if (mission.customPackId != null) {
+      if (!curr.installedPackIds.contains(mission.customPackId)) {
+        _uiState.update { it.copy(toastMessage = "আগে এই শহরের ম্যাপ প্যাকটি ডাউনলোড করুন!") }
+        return
+      }
+    } else {
+      if (!curr.installedZones.contains(mission.zone)) {
+        _uiState.update { it.copy(toastMessage = "আগে ${mission.zone.titleBn} ম্যাপ ডাউনলোড করুন!") }
+        return
+      }
+      if (!curr.unlockedZones.contains(mission.zone)) {
+        _uiState.update { it.copy(toastMessage = "আগে ${mission.zone.titleBn} জোন আনলক করুন!") }
+        return
+      }
     }
     if (mission.forceRain) {
       renderer.weatherMode = WeatherMode.RAIN
@@ -522,6 +555,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun buyOrTravelToProperty(prop: PropertyDefinition, useGems: Boolean = false) {
     val curr = _uiState.value
     if (curr.ownedProperties.contains(prop.id)) {
+      if (!curr.installedZones.contains(prop.zone)) {
+        _uiState.update { it.copy(toastMessage = "আগে ${prop.zone.titleBn} ম্যাপ ডাউনলোড করুন!") }
+        return
+      }
       if (!curr.unlockedZones.contains(prop.zone)) {
         _uiState.update { it.copy(toastMessage = "আগে ${prop.zone.titleBn} জোন আনলক করুন!") }
         return
@@ -653,6 +690,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun unlockOrTravelToZone(zone: WorldZone) {
     val curr = _uiState.value
+    if (!curr.installedZones.contains(zone)) {
+      _uiState.update {
+        it.copy(toastMessage = "আগে 'ম্যাপ ডাউনলোড' ট্যাব থেকে ${zone.titleBn} ডাউনলোড করুন!")
+      }
+      return
+    }
     if (curr.unlockedZones.contains(zone)) {
       renderer.commandQueue.add(EngineCommand.TeleportTo(zone.spawnX, zone.spawnZ))
       _uiState.update {
@@ -715,9 +758,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun travelToLandmark(lm: LandmarkInfo) {
     val curr = _uiState.value
-    if (!curr.unlockedZones.contains(lm.zone)) {
-      _uiState.update { it.copy(toastMessage = "আগে ${lm.zone.titleBn} আনলক করুন!") }
-      return
+    if (lm.customPackId != null) {
+      if (!curr.installedPackIds.contains(lm.customPackId)) {
+        _uiState.update { it.copy(toastMessage = "আগে এই শহরের ম্যাপ ডাউনলোড করুন!") }
+        return
+      }
+    } else {
+      if (!curr.installedZones.contains(lm.zone)) {
+        _uiState.update { it.copy(toastMessage = "আগে ${lm.zone.titleBn} ম্যাপ ডাউনলোড করুন!") }
+        return
+      }
+      if (!curr.unlockedZones.contains(lm.zone)) {
+        _uiState.update { it.copy(toastMessage = "আগে ${lm.zone.titleBn} আনলক করুন!") }
+        return
+      }
     }
     renderer.commandQueue.add(EngineCommand.TeleportTo(lm.x, lm.z))
     _uiState.update {
@@ -826,6 +880,303 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       getApplication<Application>().startActivity(intent)
     }.onFailure {
       _uiState.update { it.copy(toastMessage = "ব্রাউজারে লিংক খোলা যায়নি।") }
+    }
+  }
+
+  private fun buildCustomLandmarks(packs: List<CustomCityPackData>): List<LandmarkInfo> {
+    return packs.flatMap { pack ->
+      pack.landmarks.map { lm ->
+        LandmarkInfo(
+          id = lm.id,
+          nameBn = lm.nameBn,
+          zone = pack.builtInZone ?: WorldZone.DHAKA,
+          x = lm.x,
+          z = lm.z,
+          radius = lm.radius,
+          colorHex = lm.colorHex,
+          customPackId = pack.id,
+        )
+      }
+    }
+  }
+
+  private fun buildCustomMissions(packs: List<CustomCityPackData>): List<MissionDefinition> {
+    return packs.flatMap { pack ->
+      pack.missions.map { m ->
+        MissionDefinition(
+          id = m.id,
+          titleBn = m.titleBn,
+          descriptionBn = m.descriptionBn,
+          requiredVehicle = m.requiredVehicle,
+          pickupX = m.pickupX,
+          pickupZ = m.pickupZ,
+          dropX = m.dropX,
+          dropZ = m.dropZ,
+          rewardTaka = m.rewardTaka,
+          rewardCoins = m.rewardCoins,
+          rewardGems = m.rewardGems,
+          timeLimitSec = m.timeLimitSec,
+          forceRain = false,
+          zone = pack.builtInZone ?: WorldZone.DHAKA,
+          customPackId = pack.id,
+        )
+      }
+    }
+  }
+
+  private fun buildMapPackItems(
+    remoteEntries: List<MapPackManifestEntry>,
+    installedPackIds: Set<String>,
+    existingItems: List<MapPackUiItem> = emptyList(),
+  ): List<MapPackUiItem> {
+    val existingById = existingItems.associateBy { it.entry.id }
+    val allEntries = listOf(BuiltInMapPackCatalog.baseDhakaEntry) +
+      remoteEntries.filter { it.id != BuiltInMapPackCatalog.BASE_PACK_ID }
+
+    return allEntries.map { entry ->
+      val prev = existingById[entry.id]
+      when {
+        entry.isBaseMap -> MapPackUiItem(
+          entry = entry,
+          status = MapPackDownloadStatus.BASE_INCLUDED,
+          progress = 1f,
+        )
+        prev?.status == MapPackDownloadStatus.DOWNLOADING -> prev.copy(entry = entry)
+        installedPackIds.contains(entry.id) -> MapPackUiItem(
+          entry = entry,
+          status = MapPackDownloadStatus.INSTALLED,
+          progress = 1f,
+          downloadedBytes = entry.sizeBytes,
+        )
+        else -> MapPackUiItem(
+          entry = entry,
+          status = MapPackDownloadStatus.NOT_DOWNLOADED,
+          progress = 0f,
+          downloadedBytes = 0L,
+        )
+      }
+    }
+  }
+
+  fun refreshMapManifest(silent: Boolean = false) {
+    val repo = _uiState.value.githubRepo
+    if (!silent) {
+      _uiState.update {
+        it.copy(
+          isRefreshingManifest = true,
+          manifestStatusMessage = "GitHub থেকে নতুন শহরের তালিকা খোঁজা হচ্ছে...",
+        )
+      }
+    }
+    viewModelScope.launch {
+      val result = mapPackManager.fetchManifest(repo)
+      _uiState.update { curr ->
+        val updatedItems = buildMapPackItems(result.entries, curr.installedPackIds, curr.mapPacks)
+        curr.copy(
+          isRefreshingManifest = false,
+          manifestStatusMessage = result.statusMessage,
+          mapPacks = updatedItems,
+          toastMessage = if (!silent && result.fromRemote) result.statusMessage else curr.toastMessage,
+        )
+      }
+    }
+  }
+
+  fun downloadMapPack(packId: String) {
+    if (downloadJobs[packId]?.isActive == true) return
+    val curr = _uiState.value
+    val targetItem = curr.mapPacks.firstOrNull { it.entry.id == packId } ?: return
+    if (targetItem.entry.isBaseMap) return
+
+    _uiState.update { state ->
+      state.copy(
+        mapPacks = state.mapPacks.map { item ->
+          if (item.entry.id == packId) {
+            item.copy(
+              status = MapPackDownloadStatus.DOWNLOADING,
+              progress = 0.02f,
+              downloadedBytes = 0L,
+              errorMessage = null,
+            )
+          } else {
+            item
+          }
+        },
+      )
+    }
+
+    val job = viewModelScope.launch {
+      var lastReportedProgress = 0f
+      val result = mapPackManager.downloadPack(_uiState.value.githubRepo, targetItem.entry) { prog, bytes ->
+        if (prog - lastReportedProgress >= 0.03f || prog >= 0.99f) {
+          lastReportedProgress = prog
+          _uiState.update { state ->
+            state.copy(
+              mapPacks = state.mapPacks.map { item ->
+                if (item.entry.id == packId && item.status == MapPackDownloadStatus.DOWNLOADING) {
+                  item.copy(progress = prog, downloadedBytes = bytes)
+                } else {
+                  item
+                }
+              },
+            )
+          }
+        }
+      }
+
+      downloadJobs.remove(packId)
+      result.onSuccess {
+        val customPacks = mapPackManager.loadAllInstalledCustomPacks()
+        val customLandmarks = buildCustomLandmarks(customPacks)
+        val customMissions = buildCustomMissions(customPacks)
+        val storageLabel = MapPackManager.formatSizeLabel(mapPackManager.getInstalledStorageBytes())
+
+        _uiState.update { state ->
+          val nextInstalled = state.installedPackIds + packId
+          val nextItems = state.mapPacks.map { item ->
+            if (item.entry.id == packId) {
+              item.copy(
+                status = MapPackDownloadStatus.INSTALLED,
+                progress = 1f,
+                downloadedBytes = item.entry.sizeBytes,
+                errorMessage = null,
+              )
+            } else {
+              item
+            }
+          }
+          val updated = state.copy(
+            installedPackIds = nextInstalled,
+            mapPacks = nextItems,
+            downloadedStorageLabel = storageLabel,
+            customPacks = customPacks,
+            customLandmarks = customLandmarks,
+            customMissions = customMissions,
+            toastMessage = "${targetItem.entry.titleBn} ডাউনলোড ও লোড সম্পন্ন!",
+          )
+          persistence.saveState(updated, lastDailyDay)
+          renderer.commandQueue.add(EngineCommand.UpdateMapPacks(updated.installedZones, customPacks))
+          updated
+        }
+      }.onFailure { err ->
+        if (err is CancellationException) {
+          _uiState.update { state ->
+            state.copy(
+              mapPacks = state.mapPacks.map { item ->
+                if (item.entry.id == packId) {
+                  item.copy(status = MapPackDownloadStatus.NOT_DOWNLOADED, progress = 0f, downloadedBytes = 0L)
+                } else {
+                  item
+                }
+              },
+            )
+          }
+        } else {
+          val msg = err.localizedMessage ?: "ডাউনলোড ব্যর্থ হয়েছে"
+          _uiState.update { state ->
+            state.copy(
+              mapPacks = state.mapPacks.map { item ->
+                if (item.entry.id == packId) {
+                  item.copy(status = MapPackDownloadStatus.ERROR, progress = 0f, errorMessage = msg)
+                } else {
+                  item
+                }
+              },
+              toastMessage = "${targetItem.entry.titleBn} ডাউনলোড ব্যর্থ: $msg",
+            )
+          }
+        }
+      }
+    }
+    downloadJobs[packId] = job
+  }
+
+  fun cancelMapPackDownload(packId: String) {
+    downloadJobs.remove(packId)?.cancel()
+    _uiState.update { state ->
+      state.copy(
+        mapPacks = state.mapPacks.map { item ->
+          if (item.entry.id == packId) {
+            item.copy(
+              status = MapPackDownloadStatus.NOT_DOWNLOADED,
+              progress = 0f,
+              downloadedBytes = 0L,
+              errorMessage = null,
+            )
+          } else {
+            item
+          }
+        },
+        toastMessage = "ম্যাপ ডাউনলোড বাতিল করা হয়েছে।",
+      )
+    }
+  }
+
+  fun deleteMapPack(packId: String) {
+    if (packId == BuiltInMapPackCatalog.BASE_PACK_ID) return
+    downloadJobs.remove(packId)?.cancel()
+    val targetEntry = _uiState.value.mapPacks.firstOrNull { it.entry.id == packId }?.entry
+    mapPackManager.deletePack(packId)
+
+    val customPacks = mapPackManager.loadAllInstalledCustomPacks()
+    val customLandmarks = buildCustomLandmarks(customPacks)
+    val customMissions = buildCustomMissions(customPacks)
+    val storageLabel = MapPackManager.formatSizeLabel(mapPackManager.getInstalledStorageBytes())
+
+    _uiState.update { state ->
+      val nextInstalled = state.installedPackIds - packId
+      val nextItems = state.mapPacks.map { item ->
+        if (item.entry.id == packId) {
+          item.copy(
+            status = MapPackDownloadStatus.NOT_DOWNLOADED,
+            progress = 0f,
+            downloadedBytes = 0L,
+            errorMessage = null,
+          )
+        } else {
+          item
+        }
+      }
+      val activeBelongsToPack = state.activeMission?.let { m ->
+        m.customPackId == packId || (targetEntry?.builtInZone != null && m.customPackId == null && m.zone == targetEntry.builtInZone)
+      } == true
+      if (activeBelongsToPack) {
+        renderer.activeMission = null
+        renderer.missionPickedUp = false
+      }
+      val updated = state.copy(
+        installedPackIds = nextInstalled,
+        mapPacks = nextItems,
+        downloadedStorageLabel = storageLabel,
+        customPacks = customPacks,
+        customLandmarks = customLandmarks,
+        customMissions = customMissions,
+        activeMission = if (activeBelongsToPack) null else state.activeMission,
+        missionPickedUp = if (activeBelongsToPack) false else state.missionPickedUp,
+        missionTimeLeftSec = if (activeBelongsToPack) 0 else state.missionTimeLeftSec,
+        toastMessage = "${targetEntry?.titleBn ?: packId} ডিলিট করা হয়েছে (স্টোরেজ খালি হয়েছে)।",
+      )
+      persistence.saveState(updated, lastDailyDay)
+      renderer.commandQueue.add(EngineCommand.UpdateMapPacks(updated.installedZones, customPacks))
+      updated
+    }
+  }
+
+  fun travelToMapPack(packId: String) {
+    val curr = _uiState.value
+    val item = curr.mapPacks.firstOrNull { it.entry.id == packId } ?: return
+    val entry = item.entry
+    if (entry.builtInZone != null) {
+      unlockOrTravelToZone(entry.builtInZone)
+      return
+    }
+    if (!curr.installedPackIds.contains(packId)) {
+      _uiState.update { it.copy(toastMessage = "আগে ${entry.titleBn} ডাউনলোড করুন!") }
+      return
+    }
+    renderer.commandQueue.add(EngineCommand.TeleportTo(entry.spawnX, entry.spawnZ))
+    _uiState.update {
+      it.copy(activeModal = HudModal.NONE, toastMessage = "${entry.titleBn}-এ স্বাগতম!")
     }
   }
 }

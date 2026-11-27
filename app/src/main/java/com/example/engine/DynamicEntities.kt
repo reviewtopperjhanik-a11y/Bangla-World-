@@ -169,11 +169,13 @@ object DynamicMeshFactory {
     mb.addBox(0f, 0.72f, -0.65f, 1.35f, 0.35f, 1.1f, 0xFF008751)
     mb.addBox(0f, 1.1f, -0.82f, 1.25f, 0.45f, 0.55f, 0xFFD92B3A) // Red passenger cushion
     mb.addBox(0f, 1.38f, -1.12f, 1.35f, 0.85f, 0.16f, 0xFFF4B400) // Rickshaw art backplate
-    // Iconic Folding Canopy Hood
+    // Iconic Folding Canopy Hood & Decorative Fringe
     mb.addBox(-0.62f, 1.65f, -0.75f, 0.08f, 1.1f, 0.08f, 0xFFF4B400)
     mb.addBox(0.62f, 1.65f, -0.75f, 0.08f, 1.1f, 0.08f, 0xFFF4B400)
     mb.addBox(0f, 2.20f, -0.68f, 1.38f, 0.22f, 1.15f, 0xFFD92B3A) // Crimson hood roof
     mb.addBox(0f, 2.24f, -0.68f, 0.55f, 0.24f, 1.17f, 0xFF008751) // Emerald stripe
+    mb.addBox(0f, 2.08f, -0.10f, 1.40f, 0.10f, 0.08f, 0xFFF4B400) // Gold front tassel bar
+    mb.addBox(0f, 1.15f, 1.15f, 0.22f, 0.22f, 0.14f, 0xFFFFF59D) // Front lamp
     return VehicleMeshSet(mb.buildGpuMesh())
   }
 
@@ -223,11 +225,17 @@ object DynamicMeshFactory {
         mb.addWheel(wx, 0.48f, wz, 0.48f, 0.32f, 0xFF1B1F23)
       }
     }
-    // Iconic Dhaka Red-Green Bus
+    // Iconic Dhaka Red-Green Bus with roof AC pods, destination board & lights
     mb.addBox(0f, 1.45f, 0f, 2.35f, 2.1f, 6.8f, 0xFF008751)
     mb.addBox(0f, 0.85f, 0f, 2.38f, 0.55f, 6.84f, 0xFFD92B3A)
     mb.addBox(0f, 1.85f, 0.1f, 2.40f, 0.85f, 6.1f, 0xFF263238) // Windows
     mb.addBox(0f, 2.55f, 0f, 2.30f, 0.18f, 6.7f, 0xFFF5F5F5)
+    mb.addBox(0f, 2.74f, 0.4f, 1.3f, 0.22f, 2.4f, 0xFFCFD8DC) // Roof AC unit
+    mb.addBox(0f, 2.36f, 3.42f, 1.4f, 0.28f, 0.08f, 0xFFF4B400) // Route signboard
+    mb.addBox(-0.82f, 0.65f, 3.42f, 0.36f, 0.22f, 0.08f, 0xFFFFF59D) // Left headlight
+    mb.addBox(0.82f, 0.65f, 3.42f, 0.36f, 0.22f, 0.08f, 0xFFFFF59D) // Right headlight
+    mb.addBox(-0.82f, 0.65f, -3.42f, 0.34f, 0.22f, 0.08f, 0xFFFF5252) // Left taillight
+    mb.addBox(0.82f, 0.65f, -3.42f, 0.34f, 0.22f, 0.08f, 0xFFFF5252) // Right taillight
     return VehicleMeshSet(mb.buildGpuMesh())
   }
 

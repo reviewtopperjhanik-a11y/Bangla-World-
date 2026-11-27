@@ -1,0 +1,9 @@
+{
+  "id": "sylhet",
+  "titleBn": "সিলেট ও চা বাগান",
+  "version": 1,
+  "builtInZone": "SYLHET",
+  "bounds": { "minX": 290.0, "maxX": 700.0, "minZ": -460.0, "maxZ": 45.0 },
+  "landmarksCount": 3,
+  "missionsCount": 1
+}

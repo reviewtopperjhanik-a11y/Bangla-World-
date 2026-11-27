@@ -80,7 +80,7 @@ fun RewardsAndProfileModal(
               modifier = Modifier.fillMaxWidth().height(7.dp),
             )
             Text(
-              "বাড়ি: ${state.ownedProperties.size}/${BanglaWorldCatalog.properties.size} • গাড়ি: ${state.unlockedVehicles.size}/8 • স্থান: ${state.discoveredLandmarkIds.size}/${BanglaWorldCatalog.landmarks.size}",
+              "বাড়ি: ${state.ownedProperties.size}/${BanglaWorldCatalog.properties.size} • গাড়ি: ${state.unlockedVehicles.size}/8 • স্থান: ${state.discoveredLandmarkIds.size}/${state.allLandmarks.size}",
               style = MaterialTheme.typography.labelSmall,
               color = HudTextSecondary,
             )

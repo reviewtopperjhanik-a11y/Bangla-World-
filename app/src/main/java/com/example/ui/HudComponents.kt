@@ -121,7 +121,7 @@ fun BangladeshMinimap(
           strokeWidth = 2.5f,
         )
 
-        // Real Highway Network Lines
+        // Real Highway Network Lines + Custom City Pack Roads
         for (r in BanglaWorldCatalog.roadNetwork) {
           drawLine(
             color = Color(0x66D1D5DB),
@@ -129,6 +129,16 @@ fun BangladeshMinimap(
             end = Offset(toMapX(if (r.alongZ) r.cx else r.maxX), toMapY(if (r.alongZ) r.maxZ else r.cz)),
             strokeWidth = 1.4f,
           )
+        }
+        for (pack in state.customPacks) {
+          for (r in pack.roads) {
+            drawLine(
+              color = Color(0x8834D399),
+              start = Offset(toMapX(if (r.alongZ) r.cx else r.minX), toMapY(if (r.alongZ) r.minZ else r.cz)),
+              end = Offset(toMapX(if (r.alongZ) r.cx else r.maxX), toMapY(if (r.alongZ) r.maxZ else r.cz)),
+              strokeWidth = 1.4f,
+            )
+          }
         }
         for (b in BanglaWorldCatalog.bridgeSpans) {
           drawLine(
@@ -139,13 +149,18 @@ fun BangladeshMinimap(
           )
         }
 
-        // Landmarks
-        for (lm in BanglaWorldCatalog.landmarks) {
+        // Landmarks (built-in + custom downloaded cities)
+        for (lm in state.allLandmarks) {
           val lx = toMapX(lm.x)
           val ly = toMapY(lm.z)
+          val installed = lm.customPackId != null || state.installedZones.contains(lm.zone)
           val discovered = state.discoveredLandmarkIds.contains(lm.id)
           drawCircle(
-            color = if (discovered) BanglaGold else Color.White.copy(alpha = 0.45f),
+            color = when {
+              !installed -> Color.White.copy(alpha = 0.2f)
+              discovered -> BanglaGold
+              else -> Color.White.copy(alpha = 0.55f)
+            },
             radius = if (discovered) 2.8f else 1.8f,
             center = Offset(lx, ly),
           )
