@@ -93,26 +93,50 @@ object DynamicMeshFactory {
   }
 
   fun buildPlayerMeshSet(): PlayerMeshSet {
-    val head = MeshBuilder(512).apply {
+    val head = MeshBuilder(1024).apply {
+      // Face / Head core
       addBox(0f, 0.25f, 0f, 0.42f, 0.44f, 0.42f, 0xFFD99B72)
-      addBox(0f, 0.47f, 0f, 0.44f, 0.14f, 0.44f, 0xFF1A1A1A) // Hair
+      // Top hair & Back-of-head hair (-Z) so rear view is unmistakably the back
+      addBox(0f, 0.48f, -0.01f, 0.45f, 0.13f, 0.45f, 0xFF1A1A1A)
+      addBox(0f, 0.28f, -0.19f, 0.44f, 0.34f, 0.08f, 0xFF1A1A1A)
+      addBox(-0.20f, 0.34f, -0.06f, 0.05f, 0.22f, 0.26f, 0xFF1A1A1A)
+      addBox(0.20f, 0.34f, -0.06f, 0.05f, 0.22f, 0.26f, 0xFF1A1A1A)
+      // Front Face Features (+Z): Eyes, nose & smile
+      addBox(-0.10f, 0.29f, 0.215f, 0.07f, 0.06f, 0.03f, 0xFF111111) // Left eye
+      addBox(0.10f, 0.29f, 0.215f, 0.07f, 0.06f, 0.03f, 0xFF111111)  // Right eye
+      addBox(0f, 0.22f, 0.225f, 0.06f, 0.07f, 0.04f, 0xFFC07F58)    // Nose
+      addBox(0f, 0.13f, 0.215f, 0.14f, 0.035f, 0.03f, 0xFF7A3E32)   // Mouth
     }.buildGpuMesh()
 
-    val helmet = MeshBuilder(512).apply {
+    val helmet = MeshBuilder(1024).apply {
       addDome(0f, 0.28f, 0f, 0.32f, 8, 4, 0xFFF4B400)
-      addBox(0f, 0.26f, 0.24f, 0.36f, 0.16f, 0.12f, 0xFF263238)
+      addBox(0f, 0.18f, 0f, 0.40f, 0.24f, 0.40f, 0xFFD99B72) // Chin/jaw visible
+      addBox(0f, 0.27f, 0.24f, 0.38f, 0.16f, 0.14f, 0xFF263238) // Front dark visor (+Z)
+      addBox(0f, 0.24f, -0.28f, 0.28f, 0.10f, 0.06f, 0xFFD92B3A) // Rear reflector (-Z)
     }.buildGpuMesh()
 
-    val torso = MeshBuilder(512).apply {
-      addBox(0f, 0f, 0f, 0.56f, 0.68f, 0.30f, 0xFFFFFFFF) // Tinted dynamically by outfit!
+    val torso = MeshBuilder(1024).apply {
+      // Main shirt torso (tinted by outfit color)
+      addBox(0f, 0f, 0f, 0.56f, 0.68f, 0.30f, 0xFFFFFFFF)
+      // Front (+Z): collar V-notch, button placket & chest pocket
+      addBox(0f, 0.30f, 0.152f, 0.22f, 0.09f, 0.03f, 0xFFB8B8B8)
+      addBox(0f, 0.08f, 0.155f, 0.06f, 0.38f, 0.025f, 0xFFD8D8D8)
+      addBox(0.14f, 0.12f, 0.155f, 0.13f, 0.14f, 0.025f, 0xFFCCCCCC)
+      // Back (-Z): backpack/shoulder strap silhouette so rear looks clearly like back
+      addBox(0f, -0.02f, -0.19f, 0.38f, 0.46f, 0.12f, 0xFF545E66)
+      addBox(0f, 0.08f, -0.255f, 0.30f, 0.22f, 0.04f, 0xFF3E464D)
     }.buildGpuMesh()
 
-    val arm = MeshBuilder(256).apply {
-      addBox(0f, -0.26f, 0f, 0.18f, 0.58f, 0.18f, 0xFFFFFFFF)
+    val arm = MeshBuilder(512).apply {
+      // Upper & lower sleeve + skin hand at bottom
+      addBox(0f, -0.18f, 0f, 0.18f, 0.44f, 0.18f, 0xFFFFFFFF)
+      addBox(0f, -0.46f, 0.02f, 0.15f, 0.14f, 0.15f, 0xFFD99B72)
     }.buildGpuMesh()
 
-    val leg = MeshBuilder(256).apply {
-      addBox(0f, -0.32f, 0f, 0.22f, 0.66f, 0.22f, 0xFFFFFFFF)
+    val leg = MeshBuilder(512).apply {
+      // Pants leg + forward-pointing sneaker/shoe (+Z)
+      addBox(0f, -0.26f, 0f, 0.22f, 0.54f, 0.22f, 0xFFFFFFFF)
+      addBox(0f, -0.58f, 0.06f, 0.23f, 0.12f, 0.34f, 0xFF3B3F46) // Shoe facing +Z!
     }.buildGpuMesh()
 
     return PlayerMeshSet(head, helmet, torso, arm, leg)

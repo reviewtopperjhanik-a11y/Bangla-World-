@@ -212,6 +212,74 @@ class MeshBuilder(initialCapacityFloats: Int = 8192) {
     }
   }
 
+  /**
+   * Builds a sloped roadway slab along the Z axis from (z0, y0) to (z1, y1).
+   */
+  fun addRampZ(
+    cx: Float,
+    width: Float,
+    z0: Float,
+    y0: Float,
+    z1: Float,
+    y1: Float,
+    thickness: Float,
+    colorHex: Long,
+  ) {
+    val hw = width * 0.5f
+    val xL = cx - hw
+    val xR = cx + hw
+    val minZ = minOf(z0, z1)
+    val maxZ = maxOf(z0, z1)
+    val yAtMin = if (z0 <= z1) y0 else y1
+    val yAtMax = if (z0 <= z1) y1 else y0
+
+    // Top deck
+    addQuad(xL, yAtMax, maxZ, xR, yAtMax, maxZ, xR, yAtMin, minZ, xL, yAtMin, minZ, colorHex)
+    // Bottom face
+    addQuad(xL, yAtMin - thickness, minZ, xR, yAtMin - thickness, minZ, xR, yAtMax - thickness, maxZ, xL, yAtMax - thickness, maxZ, colorHex)
+    // Left side (-X)
+    addQuad(xL, yAtMin - thickness, minZ, xL, yAtMax - thickness, maxZ, xL, yAtMax, maxZ, xL, yAtMin, minZ, colorHex)
+    // Right side (+X)
+    addQuad(xR, yAtMax - thickness, maxZ, xR, yAtMin - thickness, minZ, xR, yAtMin, minZ, xR, yAtMax, maxZ, colorHex)
+    // End caps
+    addQuad(xL, yAtMax - thickness, maxZ, xR, yAtMax - thickness, maxZ, xR, yAtMax, maxZ, xL, yAtMax, maxZ, colorHex)
+    addQuad(xR, yAtMin - thickness, minZ, xL, yAtMin - thickness, minZ, xL, yAtMin, minZ, xR, yAtMin, minZ, colorHex)
+  }
+
+  /**
+   * Builds a sloped roadway slab along the X axis from (x0, y0) to (x1, y1).
+   */
+  fun addRampX(
+    cz: Float,
+    width: Float,
+    x0: Float,
+    y0: Float,
+    x1: Float,
+    y1: Float,
+    thickness: Float,
+    colorHex: Long,
+  ) {
+    val hw = width * 0.5f
+    val zB = cz - hw
+    val zF = cz + hw
+    val minX = minOf(x0, x1)
+    val maxX = maxOf(x0, x1)
+    val yAtMin = if (x0 <= x1) y0 else y1
+    val yAtMax = if (x0 <= x1) y1 else y0
+
+    // Top deck
+    addQuad(minX, yAtMin, zF, maxX, yAtMax, zF, maxX, yAtMax, zB, minX, yAtMin, zB, colorHex)
+    // Bottom face
+    addQuad(minX, yAtMin - thickness, zB, maxX, yAtMax - thickness, zB, maxX, yAtMax - thickness, zF, minX, yAtMin - thickness, zF, colorHex)
+    // Front side (+Z)
+    addQuad(minX, yAtMin - thickness, zF, maxX, yAtMax - thickness, zF, maxX, yAtMax, zF, minX, yAtMin, zF, colorHex)
+    // Back side (-Z)
+    addQuad(maxX, yAtMax - thickness, zB, minX, yAtMin - thickness, zB, minX, yAtMin, zB, maxX, yAtMax, zB, colorHex)
+    // End caps
+    addQuad(maxX, yAtMax - thickness, zF, maxX, yAtMax - thickness, zB, maxX, yAtMax, zB, maxX, yAtMax, zF, colorHex)
+    addQuad(minX, yAtMin - thickness, zB, minX, yAtMin - thickness, zF, minX, yAtMin, zF, minX, yAtMin, zB, colorHex)
+  }
+
   fun buildGpuMesh(): GpuMesh {
     val vertexCount = size / 9
     val vboIds = IntArray(1)

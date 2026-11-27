@@ -83,31 +83,38 @@ fun BangladeshMinimap(
         val w = size.width
         val h = size.height
 
-        fun toMapX(worldX: Float): Float = ((worldX + 155f) / 385f).coerceIn(0.04f, 0.96f) * w
-        fun toMapY(worldZ: Float): Float = ((worldZ + 175f) / 410f).coerceIn(0.04f, 0.96f) * h
+        fun toMapX(worldX: Float): Float = ((worldX + 340f) / 810f).coerceIn(0.04f, 0.96f) * w
+        fun toMapY(worldZ: Float): Float = ((worldZ + 330f) / 930f).coerceIn(0.04f, 0.96f) * h
 
-        // Stylized Bangladesh-like terrain silhouette inside radar
+        // Stylized Bangladesh terrain silhouette inside radar
         val bdPath = Path().apply {
-          moveTo(w * 0.25f, h * 0.08f)
-          lineTo(w * 0.65f, h * 0.12f)
-          lineTo(w * 0.85f, h * 0.35f)
-          lineTo(w * 0.78f, h * 0.65f)
-          lineTo(w * 0.88f, h * 0.92f)
-          lineTo(w * 0.72f, h * 0.88f)
-          lineTo(w * 0.45f, h * 0.84f)
-          lineTo(w * 0.16f, h * 0.80f)
-          lineTo(w * 0.18f, h * 0.45f)
+          moveTo(w * 0.28f, h * 0.05f) // Rangpur North
+          lineTo(w * 0.56f, h * 0.14f)
+          lineTo(w * 0.85f, h * 0.22f) // Sylhet North-East
+          lineTo(w * 0.72f, h * 0.48f)
+          lineTo(w * 0.88f, h * 0.62f) // Bandarban
+          lineTo(w * 0.84f, h * 0.94f) // Cox's Bazar / Saint Martin
+          lineTo(w * 0.70f, h * 0.90f)
+          lineTo(w * 0.22f, h * 0.90f) // Sundarbans / Khulna
+          lineTo(w * 0.10f, h * 0.42f) // Rajshahi West
           close()
         }
         drawPath(bdPath, color = Color(0xFF1A4331))
         drawPath(bdPath, color = BanglaEmerald.copy(alpha = 0.7f), style = Stroke(width = 2f))
 
-        // River line (Buriganga/Padma)
+        // Padma River line
         drawLine(
-          color = Color(0xFF2196F3).copy(alpha = 0.55f),
-          start = Offset(w * 0.08f, h * 0.66f),
-          end = Offset(w * 0.70f, h * 0.70f),
+          color = Color(0xFF2196F3).copy(alpha = 0.6f),
+          start = Offset(w * 0.06f, toMapY(290f)),
+          end = Offset(toMapX(175f), toMapY(290f)),
           strokeWidth = 5f,
+        )
+        // Surma River line (Sylhet)
+        drawLine(
+          color = Color(0xFF2196F3).copy(alpha = 0.5f),
+          start = Offset(toMapX(180f), toMapY(-31f)),
+          end = Offset(toMapX(340f), toMapY(-31f)),
+          strokeWidth = 3f,
         )
 
         // Landmarks
