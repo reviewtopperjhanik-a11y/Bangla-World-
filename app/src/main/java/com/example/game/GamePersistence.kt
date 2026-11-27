@@ -44,9 +44,9 @@ class GamePersistence(context: Context) {
         ?: emptySet()) + defaultOutfits
 
     val equippedOutfit =
-      prefs.getString("equipped_outfit", OutfitType.MAROON_BOSS.name)
+      prefs.getString("equipped_outfit", OutfitType.CASUAL.name)
         ?.let { runCatching { OutfitType.valueOf(it) }.getOrNull() }
-        ?: OutfitType.MAROON_BOSS
+        ?: OutfitType.CASUAL
 
     val zones =
       prefs.getStringSet("unlocked_zones", null)

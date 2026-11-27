@@ -463,6 +463,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         wantedCooldownSec = nextWantedCd,
         crimeCount = nextCrimeCount,
         policePositions = if (nextWantedStars <= 0) emptyList() else t.policePositions,
+        isAiming = t.isAiming,
+        hasTargetLock = t.hasTargetLock,
+        lockedTargetLabel = t.lockedTargetLabel,
         completedMissionIds = nextCompleted,
         discoveredLandmarkIds = nextDiscovered,
         activeMission = nextMission,
@@ -514,10 +517,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun returnToLobby() {
     renderer.fireInput = false
+    renderer.aimModeActive = false
     _uiState.update { curr ->
       val updated = curr.copy(
         showIntroOverlay = false,
         showWelcomeOverlay = true,
+        isAiming = false,
         activeModal = HudModal.NONE,
       )
       syncCameraShowcaseMode(updated)
@@ -527,11 +532,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun replayIntro() {
     renderer.fireInput = false
+    renderer.aimModeActive = false
     renderer.commandQueue.add(EngineCommand.RestartIntro)
     _uiState.update { curr ->
       val updated = curr.copy(
         showIntroOverlay = true,
         showWelcomeOverlay = true,
+        isAiming = false,
         activeModal = HudModal.NONE,
       )
       syncCameraShowcaseMode(updated)
@@ -541,7 +548,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun openModal(modal: HudModal) {
     renderer.fireInput = false
-    _uiState.update { it.copy(activeModal = modal) }
+    if (modal != HudModal.NONE) {
+      renderer.aimModeActive = false
+    }
+    _uiState.update { it.copy(activeModal = modal, isAiming = if (modal != HudModal.NONE) false else it.isAiming) }
   }
 
   fun clearToast() {
@@ -551,6 +561,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun setJoystick(x: Float, y: Float) {
     renderer.joyX = x
     renderer.joyY = y
+  }
+
+  fun setSteer(value: Float) {
+    renderer.joyX = value.coerceIn(-1f, 1f)
   }
 
   fun setThrottle(value: Float) {
@@ -570,9 +584,29 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update { it.copy(nitroBoostActive = active) }
   }
 
+  fun toggleAimMode() {
+    val next = !renderer.aimModeActive
+    renderer.aimModeActive = next
+    _uiState.update { it.copy(isAiming = next) }
+  }
+
+  fun cycleTargetLock() {
+    renderer.commandQueue.add(EngineCommand.CycleTargetLock)
+  }
+
+  fun dodgeRoll() {
+    val curr = _uiState.value
+    if (curr.currentVehicle == null && !curr.ridingMetro && curr.stamina >= 12f) {
+      renderer.commandQueue.add(EngineCommand.DodgeRoll)
+    } else if (curr.stamina < 12f) {
+      _uiState.update { it.copy(toastMessage = "ডজ করার জন্য স্ট্যামিনা কম!") }
+    }
+  }
+
   fun addCameraDelta(dx: Float, dy: Float) {
-    renderer.camYawOffset -= dx * 0.0065f
-    renderer.camPitch = (renderer.camPitch + dy * 0.0045f).coerceIn(0.12f, 1.15f)
+    val sens = if (renderer.aimModeActive) 0.0045f else 0.0065f
+    renderer.camYawOffset -= dx * sens
+    renderer.camPitch = (renderer.camPitch + dy * (sens * 0.72f)).coerceIn(0.10f, 1.15f)
   }
 
   fun toggleVehicleOrMetro() {

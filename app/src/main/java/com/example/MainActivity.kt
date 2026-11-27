@@ -65,6 +65,7 @@ import com.example.game.GameUiState
 import com.example.game.GameViewModel
 import com.example.game.HudModal
 import com.example.game.VehicleType
+import com.example.game.WeaponType
 import com.example.game.WeatherMode
 import com.example.ui.ArmoryModal
 import com.example.ui.BangladeshMinimap
@@ -76,6 +77,8 @@ import com.example.ui.MapAndZonesModal
 import com.example.ui.MissionsModal
 import com.example.ui.RewardsAndProfileModal
 import com.example.ui.SettingsAndUpdaterModal
+import com.example.ui.TargetCrosshairOverlay
+import com.example.ui.VehicleSteerPad
 import com.example.ui.VirtualJoystick
 import com.example.ui.WastedOverlay
 import com.example.ui.theme.BanglaCrimson
@@ -144,6 +147,8 @@ class MainActivity : ComponentActivity() {
         KeyEvent.KEYCODE_H -> viewModel.triggerHornOrBell()
         KeyEvent.KEYCODE_J, KeyEvent.KEYCODE_CTRL_LEFT -> viewModel.setFiring(true)
         KeyEvent.KEYCODE_Q -> viewModel.cycleWeapon()
+        KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_Z -> viewModel.toggleAimMode()
+        KeyEvent.KEYCODE_TAB -> viewModel.cycleTargetLock()
       }
       updateKeyboardAxes()
     }
@@ -207,6 +212,22 @@ fun BanglaWorldScreen(
           }
         },
     )
+
+    // 1B. Center Screen GTA/Free-Fire Crosshair & Target Lock Reticle (non-blocking)
+    val showCrosshair = !state.showIntroOverlay &&
+      !state.showWelcomeOverlay &&
+      !state.isWasted &&
+      state.activeModal == HudModal.NONE &&
+      (state.currentVehicle?.isTank == true ||
+        (state.currentVehicle == null && !state.ridingMetro &&
+          (state.equippedWeapon != WeaponType.FIST || state.isAiming)))
+
+    if (showCrosshair) {
+      TargetCrosshairOverlay(
+        state = state,
+        modifier = Modifier.align(Alignment.Center),
+      )
+    }
 
     // 2. Active Gaming HUD
     if (!state.showIntroOverlay && !state.showWelcomeOverlay) {
@@ -475,13 +496,17 @@ fun BanglaWorldScreen(
           }
         }
 
-        // Bottom Controls Row: Virtual Joystick + Action Cluster
+        // Bottom Controls Row: Auto-Switch (4-Button Vehicle Steer Pad OR Foot Virtual Joystick) + Contextual Action Cluster
         Row(
           modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.Bottom,
         ) {
-          VirtualJoystick(onMove = { x, y -> viewModel.setJoystick(x, y) })
+          if (state.currentVehicle != null) {
+            VehicleSteerPad(onSteer = { viewModel.setSteer(it) })
+          } else {
+            VirtualJoystick(onMove = { x, y -> viewModel.setJoystick(x, y) })
+          }
 
           GameActionCluster(
             state = state,
@@ -490,6 +515,10 @@ fun BanglaWorldScreen(
             onJump = { viewModel.jump() },
             onFireChange = { viewModel.setFiring(it) },
             onCycleWeapon = { viewModel.cycleWeapon() },
+            onToggleAim = { viewModel.toggleAimMode() },
+            onCycleTarget = { viewModel.cycleTargetLock() },
+            onDodge = { viewModel.dodgeRoll() },
+            onQuickMedkit = { viewModel.buyMedkit() },
             onThrottle = { viewModel.setThrottle(it) },
             onNitroBoost = { viewModel.setNitroBoost(it) },
             onAscend = { viewModel.setAscend(it) },
@@ -533,7 +562,6 @@ fun BanglaWorldScreen(
         onOpenRewards = { viewModel.openModal(HudModal.REWARDS_PROFILE) },
         onOpenSettings = { viewModel.openModal(HudModal.SETTINGS_UPDATER) },
         onReplayIntro = { viewModel.replayIntro() },
-        onSelectOutfit = { viewModel.buyOrEquipOutfit(it) },
       )
     }
 

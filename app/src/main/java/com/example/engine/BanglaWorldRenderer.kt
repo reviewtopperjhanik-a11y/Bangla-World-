@@ -128,6 +128,9 @@ data class EngineTelemetry(
   val explosionTriggered: Boolean = false,
   val policeNearPlayer: Boolean = false,
   val policePositions: List<Pair<Float, Float>> = emptyList(),
+  val isAiming: Boolean = false,
+  val hasTargetLock: Boolean = false,
+  val lockedTargetLabel: String? = null,
   val missionEvent: MissionProgressEvent?,
   val zoneBlockedEvent: WorldZone?,
   val zoneNotDownloadedEvent: WorldZone? = null,
@@ -146,6 +149,8 @@ sealed class EngineCommand {
   data object ToggleEnterExitVehicle : EngineCommand()
   data object JumpOrAscend : EngineCommand()
   data object DescendAircraft : EngineCommand()
+  data object CycleTargetLock : EngineCommand()
+  data object DodgeRoll : EngineCommand()
   data object RestartIntro : EngineCommand()
   data object RespawnAtHospital : EngineCommand()
   data class SetQuality(val quality: GraphicsQuality) : EngineCommand()
@@ -207,7 +212,7 @@ class BanglaWorldRenderer(
   @Volatile var weatherMode: WeatherMode = WeatherMode.CLEAR
   @Volatile var graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM
   @Volatile var cameraShowcaseMode: CameraShowcaseMode = CameraShowcaseMode.INTRO_FLYOVER
-  @Volatile var equippedOutfit: OutfitType = OutfitType.MAROON_BOSS
+  @Volatile var equippedOutfit: OutfitType = OutfitType.CASUAL
   @Volatile var equippedWeapon: WeaponType = WeaponType.FIST
   @Volatile var wantedStars: Int = 0
   @Volatile var isWasted: Boolean = false
@@ -221,6 +226,7 @@ class BanglaWorldRenderer(
   @Volatile var gpsWaypointZ: Float? = null
   @Volatile var stamina: Float = 100f
   @Volatile var fuel: Float = 100f
+  @Volatile var aimModeActive: Boolean = false
 
   val commandQueue = ConcurrentLinkedQueue<EngineCommand>()
 
@@ -235,6 +241,11 @@ class BanglaWorldRenderer(
   private var introClockSec = 0f
   private var playerFireCooldown = 0f
   private var punchAnimTimer = 0f
+  private var lockedTargetCycle = 0
+  private var currentAimTargetPos: Vec3? = null
+  private var currentAimTargetLocked = false
+  private var currentAimTargetLabel: String? = null
+  private var dodgeStaminaCostPending = 0f
 
   // MRT-6 Metro State (-180 Uttara .. +118 Motijheel)
   private var metroZ = -95f
@@ -594,6 +605,10 @@ class BanglaWorldRenderer(
         is EngineCommand.TeleportTo -> {
           currentVehicleIdx = null
           ridingMetro = false
+          joyX = 0f
+          joyY = 0f
+          throttleInput = 0f
+          aimModeActive = false
           playerPos.x = cmd.x.coerceIn(WORLD_MIN_X, WORLD_MAX_X)
           playerPos.z = cmd.z.coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
           if (DhakaWorldBuilder.isWaterAt(playerPos.x, playerPos.z)) {
@@ -608,6 +623,10 @@ class BanglaWorldRenderer(
         is EngineCommand.SpawnVehicle -> {
           currentVehicleIdx = null
           ridingMetro = false
+          joyX = 0f
+          joyY = 0f
+          throttleInput = 0f
+          aimModeActive = false
           val sx = (playerPos.x + sin(playerYaw) * 4.2f).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
           val sz = (playerPos.z + cos(playerYaw) * 4.2f).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
           val sy = if (cmd.type.isWatercraft) -0.25f else DhakaWorldBuilder.getTerrainHeight(sx, sz)
@@ -620,6 +639,13 @@ class BanglaWorldRenderer(
           currentVehicleIdx = worldVehicles.lastIndex
         }
         is EngineCommand.ToggleEnterExitVehicle -> {
+          joyX = 0f
+          joyY = 0f
+          throttleInput = 0f
+          ascendInput = 0f
+          nitroBoostActive = false
+          fireInput = false
+          aimModeActive = false
           if (ridingMetro) {
             ridingMetro = false
             playerPos.x = METRO_TRACK_X + 9.5f
@@ -701,8 +727,36 @@ class BanglaWorldRenderer(
           }
         }
         is EngineCommand.DescendAircraft -> Unit
+        is EngineCommand.CycleTargetLock -> {
+          lockedTargetCycle += 1
+        }
+        is EngineCommand.DodgeRoll -> {
+          if (currentVehicleIdx == null && !ridingMetro && !isWasted && stamina >= 12f) {
+            val hasJoy = sqrt(joyX * joyX + joyY * joyY) > 0.15f
+            val dashAngle = if (hasJoy) {
+              camYawOffset + kotlin.math.atan2(-joyX, -joyY)
+            } else {
+              playerYaw + PI.toFloat() * 0.5f
+            }
+            val dashStep = 2.8f
+            val nx = (playerPos.x + sin(dashAngle) * dashStep).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
+            val nz = (playerPos.z + cos(dashAngle) * dashStep).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
+            if (isCoordAllowed(nx, nz) && !DhakaWorldBuilder.isWaterAt(nx, nz)) {
+              playerPos.x = nx
+              playerPos.z = nz
+              pushOutWorld(playerPos, 0.65f)
+              val ground = DhakaWorldBuilder.getTerrainHeight(playerPos.x, playerPos.z)
+              if (playerPos.y <= ground + 0.25f) {
+                playerVelY = 3.6f
+              }
+              dodgeStaminaCostPending += 12f
+              punchAnimTimer = 0.22f
+            }
+          }
+        }
         is EngineCommand.RestartIntro -> {
           introClockSec = 0f
+          aimModeActive = false
           camPos.x = 26f; camPos.y = 22f; camPos.z = -124f
           camLookAt.x = 0f; camLookAt.y = 8f; camLookAt.z = -80f
         }
@@ -713,6 +767,10 @@ class BanglaWorldRenderer(
           projectiles.clear()
           explosions.clear()
           fireInput = false
+          aimModeActive = false
+          joyX = 0f
+          joyY = 0f
+          throttleInput = 0f
           val hospX = -24f
           val hospZ = 108f
           if (isCoordAllowed(hospX, hospZ)) {
@@ -1082,6 +1140,14 @@ class BanglaWorldRenderer(
         speedKmh = (moveSpeed * 2.1f).toInt()
       } else {
         walkCycle = 0f
+        if (aimModeActive) {
+          playerYaw = Math3D.lerpAngle(playerYaw, camYawOffset, dt * 11f)
+        }
+      }
+
+      if (dodgeStaminaCostPending > 0f) {
+        staminaDelta -= dodgeStaminaCostPending
+        dodgeStaminaCostPending = 0f
       }
 
       val ground = DhakaWorldBuilder.getTerrainHeight(playerPos.x, playerPos.z)
@@ -1152,26 +1218,42 @@ class BanglaWorldRenderer(
         camLookAt.z = Math3D.lerp(camLookAt.z, playerPos.z + rightZ, dt * 5f)
       }
       CameraShowcaseMode.GAMEPLAY -> {
+        val drivingTank = vIdx != null && worldVehicles[vIdx].type.isTank
+        val footAiming = vIdx == null && !ridingMetro && aimModeActive
         val camDist = when {
           ridingMetro -> 20f
           vIdx != null && worldVehicles[vIdx].type.isAircraft -> 16.5f
+          drivingTank && aimModeActive -> 7.6f
           vIdx != null -> 9.6f
+          footAiming -> 4.0f
           else -> 6.8f
         }
-        if (vIdx != null && abs(worldVehicles[vIdx].speed) > 1.0f) {
+        if (vIdx != null && abs(worldVehicles[vIdx].speed) > 1.0f && !(drivingTank && aimModeActive)) {
           camYawOffset = Math3D.lerpAngle(camYawOffset, playerYaw, dt * 1.8f)
         }
         val lookAngle = camYawOffset
-        val targetCamX = playerPos.x - sin(lookAngle) * cos(camPitch) * camDist
-        val targetCamZ = playerPos.z - cos(lookAngle) * cos(camPitch) * camDist
-        val targetCamY = playerPos.y + 2.0f + sin(camPitch) * camDist
+        val shoulderShift = if (footAiming) 0.52f else 0f
+        val lookOffsetX = -cos(lookAngle) * shoulderShift
+        val lookOffsetZ = sin(lookAngle) * shoulderShift
+        val lookHeight = when {
+          footAiming -> 1.56f
+          drivingTank -> 2.05f
+          else -> 1.5f
+        }
+        val targetLookX = playerPos.x + lookOffsetX
+        val targetLookY = playerPos.y + lookHeight
+        val targetLookZ = playerPos.z + lookOffsetZ
 
-        camPos.x = Math3D.lerp(camPos.x, targetCamX, dt * 7f)
-        camPos.y = Math3D.lerp(camPos.y, targetCamY, dt * 7f)
-        camPos.z = Math3D.lerp(camPos.z, targetCamZ, dt * 7f)
-        camLookAt.x = playerPos.x
-        camLookAt.y = playerPos.y + 1.5f
-        camLookAt.z = playerPos.z
+        val targetCamX = targetLookX - sin(lookAngle) * cos(camPitch) * camDist
+        val targetCamZ = targetLookZ - cos(lookAngle) * cos(camPitch) * camDist
+        val targetCamY = playerPos.y + (if (footAiming) 1.75f else 2.0f) + sin(camPitch) * camDist
+
+        camPos.x = Math3D.lerp(camPos.x, targetCamX, dt * 8.5f)
+        camPos.y = Math3D.lerp(camPos.y, targetCamY, dt * 8.5f)
+        camPos.z = Math3D.lerp(camPos.z, targetCamZ, dt * 8.5f)
+        camLookAt.x = targetLookX
+        camLookAt.y = targetLookY
+        camLookAt.z = targetLookZ
       }
     }
 
@@ -1315,6 +1397,9 @@ class BanglaWorldRenderer(
       explosionTriggered = pendingExplosion,
       policeNearPlayer = policeNearby,
       policePositions = if (policeUnits.isEmpty()) emptyList() else policeUnits.map { it.pos.x to it.pos.z },
+      isAiming = aimModeActive,
+      hasTargetLock = currentAimTargetLocked,
+      lockedTargetLabel = currentAimTargetLabel,
       missionEvent = missionEvent,
       zoneBlockedEvent = emitBlocked,
       zoneNotDownloadedEvent = emitNotDownloaded,
@@ -1336,6 +1421,9 @@ class BanglaWorldRenderer(
     }
 
     if (!isGameplayActive || isWasted) {
+      currentAimTargetPos = null
+      currentAimTargetLocked = false
+      currentAimTargetLabel = null
       if (isWasted || wantedStars <= 0) {
         policeUnits.clear()
         projectiles.clear()
@@ -1343,25 +1431,65 @@ class BanglaWorldRenderer(
       return
     }
 
-    // 1. Player Firing (On foot with equipped weapon OR inside Tank!)
+    // 1. Live GTA/Free-Fire Crosshair Target Resolution + Player/Tank Firing
     val drivingTank = vIdx != null && worldVehicles[vIdx].type.isTank
+    val combatHudActive = drivingTank || (vIdx == null && !ridingMetro && (equippedWeapon != WeaponType.FIST || aimModeActive))
+    val activeRange = when {
+      drivingTank -> 82f
+      equippedWeapon == WeaponType.FIST -> 28f
+      else -> maxOf(equippedWeapon.range, 38f)
+    }
+    val muzzleX: Float
+    val muzzleY: Float
+    val muzzleZ: Float
+    if (drivingTank) {
+      val tank = worldVehicles[vIdx!!]
+      muzzleX = tank.pos.x + sin(camYawOffset) * 3.8f
+      muzzleY = tank.pos.y + 1.68f
+      muzzleZ = tank.pos.z + cos(camYawOffset) * 3.8f
+    } else {
+      muzzleX = playerPos.x
+      muzzleY = playerPos.y + 1.28f
+      muzzleZ = playerPos.z
+    }
+
+    val resolvedAim = if (combatHudActive) {
+      resolveTargetAim(
+        originX = muzzleX,
+        originY = muzzleY,
+        originZ = muzzleZ,
+        maxRange = activeRange,
+        includeTraffic = drivingTank || aimModeActive || equippedWeapon == WeaponType.RPG,
+      ).also {
+        currentAimTargetPos = it.targetPos
+        currentAimTargetLocked = it.isLocked
+        currentAimTargetLabel = it.label
+      }
+    } else {
+      currentAimTargetPos = null
+      currentAimTargetLocked = false
+      currentAimTargetLabel = null
+      null
+    }
+
     if (fireInput && !ridingMetro && playerFireCooldown <= 0f) {
       if (drivingTank) {
         val tank = worldVehicles[vIdx!!]
         playerFireCooldown = 1.25f
-        val dirX = sin(tank.yawRad)
-        val dirZ = cos(tank.yawRad)
+        val aim = resolvedAim ?: resolveTargetAim(muzzleX, muzzleY, muzzleZ, 82f, includeTraffic = true)
+        val spawnX = tank.pos.x + aim.dirX * 4.2f
+        val spawnZ = tank.pos.z + aim.dirZ * 4.2f
         projectiles.add(
           Projectile(
-            pos = Vec3(tank.pos.x + dirX * 4.2f, tank.pos.y + 1.56f, tank.pos.z + dirZ * 4.2f),
-            dirX = dirX,
-            dirY = -0.015f,
-            dirZ = dirZ,
-            speed = 70f,
-            damage = 190,
+            pos = Vec3(spawnX, tank.pos.y + 1.62f, spawnZ),
+            dirX = aim.dirX,
+            dirY = aim.dirY,
+            dirZ = aim.dirZ,
+            speed = 74f,
+            damage = 200,
             fromPlayer = true,
-            explosiveRadius = 8.5f,
-            lifeSec = 1.4f,
+            explosiveRadius = 8.8f,
+            lifeSec = 1.5f,
           ),
         )
         pendingShotHeavy = true
@@ -1369,15 +1497,22 @@ class BanglaWorldRenderer(
       } else if (vIdx == null) {
         val w = equippedWeapon
         playerFireCooldown = w.fireCooldownSec
-        val aim = findAutoAimDirection(playerPos.x, playerPos.z, playerYaw, w.range)
-        playerYaw = kotlin.math.atan2(aim.first, aim.second)
+        val aim = resolvedAim ?: resolveTargetAim(
+          playerPos.x,
+          playerPos.y + 1.28f,
+          playerPos.z,
+          maxOf(w.range, 16f),
+          includeTraffic = aimModeActive || w == WeaponType.RPG,
+        )
+        val aimYaw = kotlin.math.atan2(aim.dirX, aim.dirZ)
+        playerYaw = aimYaw
         if (w == WeaponType.FIST) {
           punchAnimTimer = 0.25f
           var hitTarget = false
           val copIter = policeUnits.listIterator()
           while (copIter.hasNext()) {
             val cop = copIter.next()
-            if (Math3D.dist2D(playerPos.x + aim.first * 1.4f, playerPos.z + aim.second * 1.4f, cop.pos.x, cop.pos.z) < 2.8f) {
+            if (Math3D.dist2D(playerPos.x + aim.dirX * 1.4f, playerPos.z + aim.dirZ * 1.4f, cop.pos.x, cop.pos.z) < 2.8f) {
               cop.hp -= w.damage.toFloat()
               hitTarget = true
               if (cop.hp <= 0f) {
@@ -1389,7 +1524,7 @@ class BanglaWorldRenderer(
           }
           for (npc in pedestrians) {
             if (npc.respawnTimer > 0f) continue
-            if (Math3D.dist2D(playerPos.x + aim.first * 1.4f, playerPos.z + aim.second * 1.4f, npc.pos.x, npc.pos.z) < 2.5f) {
+            if (Math3D.dist2D(playerPos.x + aim.dirX * 1.4f, playerPos.z + aim.dirZ * 1.4f, npc.pos.x, npc.pos.z) < 2.5f) {
               npc.hp -= w.damage.toFloat()
               hitTarget = true
               if (npc.hp <= 0f) {
@@ -1412,24 +1547,29 @@ class BanglaWorldRenderer(
           } else {
             pendingShotLight = true
           }
-          val baseAngle = kotlin.math.atan2(aim.first, aim.second)
           val pellets = w.spreadCount
+          val horizLen = sqrt(aim.dirX * aim.dirX + aim.dirZ * aim.dirZ).coerceAtLeast(0.01f)
           for (i in 0 until pellets) {
             val spreadOffset = if (pellets == 1) 0f else ((i - (pellets - 1) * 0.5f) * 0.085f)
-            val ang = baseAngle + spreadOffset
-            val dx = sin(ang)
-            val dz = cos(ang)
+            val ang = aimYaw + spreadOffset
+            val dx = sin(ang) * horizLen
+            val dz = cos(ang) * horizLen
+            val dy = aim.dirY
+            val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
+            val ndx = dx / len
+            val ndy = dy / len
+            val ndz = dz / len
             projectiles.add(
               Projectile(
-                pos = Vec3(playerPos.x + dx * 0.8f, playerPos.y + 1.28f, playerPos.z + dz * 0.8f),
-                dirX = dx,
-                dirY = 0f,
-                dirZ = dz,
+                pos = Vec3(playerPos.x + ndx * 0.85f, playerPos.y + 1.28f, playerPos.z + ndz * 0.85f),
+                dirX = ndx,
+                dirY = ndy,
+                dirZ = ndz,
                 speed = w.projectileSpeed,
                 damage = w.damage,
                 fromPlayer = true,
                 explosiveRadius = w.explosiveRadius,
-                lifeSec = (w.range / w.projectileSpeed).coerceIn(0.4f, 2.0f),
+                lifeSec = (w.range / w.projectileSpeed).coerceIn(0.45f, 2.2f),
               ),
             )
           }
@@ -1638,47 +1778,155 @@ class BanglaWorldRenderer(
     }
   }
 
-  private fun findAutoAimDirection(px: Float, pz: Float, fallbackYaw: Float, maxRange: Float): Pair<Float, Float> {
-    val fwdX = sin(fallbackYaw)
-    val fwdZ = cos(fallbackYaw)
-    var bestScore = Float.MAX_VALUE
-    var bestDx = fwdX
-    var bestDz = fwdZ
+  private data class TargetAimResolution(
+    val dirX: Float,
+    val dirY: Float,
+    val dirZ: Float,
+    val targetPos: Vec3,
+    val isLocked: Boolean,
+    val label: String?,
+  )
+
+  private data class AimCandidate(
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val score: Float,
+    val label: String,
+  )
+
+  private fun resolveTargetAim(
+    originX: Float,
+    originY: Float,
+    originZ: Float,
+    maxRange: Float,
+    includeTraffic: Boolean,
+  ): TargetAimResolution {
+    // Exact center-screen ray from active OpenGL camera
+    val rawCamX = camLookAt.x - camPos.x
+    val rawCamY = camLookAt.y - camPos.y
+    val rawCamZ = camLookAt.z - camPos.z
+    val camLen = sqrt(rawCamX * rawCamX + rawCamY * rawCamY + rawCamZ * rawCamZ).coerceAtLeast(0.01f)
+    val camDirX = rawCamX / camLen
+    val camDirY = rawCamY / camLen
+    val camDirZ = rawCamZ / camLen
+
+    val camHorizLen = sqrt(camDirX * camDirX + camDirZ * camDirZ).coerceAtLeast(0.01f)
+    val camFwdX = camDirX / camHorizLen
+    val camFwdZ = camDirZ / camHorizLen
+
+    val minConeDot = if (aimModeActive) 0.45f else 0.70f
+    val candidates = mutableListOf<AimCandidate>()
 
     for (u in policeUnits) {
-      val dx = u.pos.x - px
-      val dz = u.pos.z - pz
+      val dx = u.pos.x - originX
+      val dz = u.pos.z - originZ
       val dist = sqrt(dx * dx + dz * dz)
-      if (dist in 0.5f..maxRange) {
+      if (dist in 0.8f..maxRange) {
         val nx = dx / dist
         val nz = dz / dist
-        val dot = nx * fwdX + nz * fwdZ
-        if (dot > 0.35f && dist < bestScore) {
-          bestScore = dist
-          bestDx = nx
-          bestDz = nz
+        val dot = nx * camFwdX + nz * camFwdZ
+        if (dot >= minConeDot) {
+          val label = when {
+            u.isTank -> "পুলিশ ট্যাংক"
+            u.isCar -> "পুলিশ গাড়ি"
+            else -> "সশস্ত্র পুলিশ"
+          }
+          val score = (1f - dot) * 42f + dist * 0.55f
+          candidates.add(AimCandidate(u.pos.x, u.pos.y + 1.05f, u.pos.z, score, label))
         }
       }
     }
-    if (bestScore < Float.MAX_VALUE) return bestDx to bestDz
 
-    for (npc in pedestrians) {
-      if (npc.respawnTimer > 0f) continue
-      val dx = npc.pos.x - px
-      val dz = npc.pos.z - pz
-      val dist = sqrt(dx * dx + dz * dz)
-      if (dist in 0.5f..maxRange) {
-        val nx = dx / dist
-        val nz = dz / dist
-        val dot = nx * fwdX + nz * fwdZ
-        if (dot > 0.55f && dist < bestScore) {
-          bestScore = dist
-          bestDx = nx
-          bestDz = nz
+    if (includeTraffic) {
+      for (agent in aiTraffic) {
+        if (agent.respawnTimer > 0f) continue
+        val dx = agent.pos.x - originX
+        val dz = agent.pos.z - originZ
+        val dist = sqrt(dx * dx + dz * dz)
+        if (dist in 1.2f..maxRange) {
+          val nx = dx / dist
+          val nz = dz / dist
+          val dot = nx * camFwdX + nz * camFwdZ
+          if (dot >= minConeDot) {
+            val score = (1f - dot) * 45f + dist * 0.7f + 8f
+            candidates.add(AimCandidate(agent.pos.x, agent.pos.y + 0.9f, agent.pos.z, score, agent.type.titleBn))
+          }
         }
       }
     }
-    return bestDx to bestDz
+
+    if (aimModeActive || wantedStars > 0) {
+      for (npc in pedestrians) {
+        if (npc.respawnTimer > 0f) continue
+        val dx = npc.pos.x - originX
+        val dz = npc.pos.z - originZ
+        val dist = sqrt(dx * dx + dz * dz)
+        if (dist in 0.8f..(maxRange * 0.8f)) {
+          val nx = dx / dist
+          val nz = dz / dist
+          val dot = nx * camFwdX + nz * camFwdZ
+          if (dot >= minConeDot) {
+            val score = (1f - dot) * 48f + dist * 0.8f + 12f
+            candidates.add(AimCandidate(npc.pos.x, npc.pos.y + 1.0f, npc.pos.z, score, "টার্গেট"))
+          }
+        }
+      }
+    }
+
+    if (candidates.isNotEmpty()) {
+      candidates.sortBy { it.score }
+      val chosen = candidates[lockedTargetCycle % candidates.size]
+      val tx = chosen.x - originX
+      val ty = chosen.y - originY
+      val tz = chosen.z - originZ
+      val tLen = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(0.01f)
+      return TargetAimResolution(
+        dirX = tx / tLen,
+        dirY = (ty / tLen).coerceIn(-0.6f, 0.6f),
+        dirZ = tz / tLen,
+        targetPos = Vec3(chosen.x, chosen.y - 0.85f, chosen.z),
+        isLocked = true,
+        label = chosen.label,
+      )
+    }
+
+    // Free Aim: trace along exact camera crosshair ray to ground/range intersection
+    val camToOriginDist = Math3D.dist2D(camPos.x, camPos.z, originX, originZ)
+    var hitX = (originX + camDirX * maxRange).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
+    var hitZ = (originZ + camDirZ * maxRange).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
+    var hitY = DhakaWorldBuilder.getTerrainHeight(hitX, hitZ)
+
+    val steps = 22
+    val startT = camToOriginDist + 2.5f
+    val endT = camToOriginDist + maxRange
+    val stepT = (endT - startT) / steps
+    for (s in 1..steps) {
+      val t = startT + stepT * s
+      val rx = (camPos.x + camDirX * t).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
+      val ry = camPos.y + camDirY * t
+      val rz = (camPos.z + camDirZ * t).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
+      val groundY = DhakaWorldBuilder.getTerrainHeight(rx, rz)
+      if (ry <= groundY + 0.35f) {
+        hitX = rx
+        hitY = groundY
+        hitZ = rz
+        break
+      }
+    }
+
+    val fx = hitX - originX
+    val fy = (hitY + 0.85f) - originY
+    val fz = hitZ - originZ
+    val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(0.01f)
+    return TargetAimResolution(
+      dirX = fx / fLen,
+      dirY = (fy / fLen).coerceIn(-0.45f, 0.35f),
+      dirZ = fz / fLen,
+      targetPos = Vec3(hitX, hitY, hitZ),
+      isLocked = false,
+      label = null,
+    )
   }
 
   private fun spawnPoliceUnit(isCar: Boolean, isTank: Boolean) {
@@ -2005,6 +2253,19 @@ class BanglaWorldRenderer(
     if (gpx != null && gpz != null) {
       val gy = DhakaWorldBuilder.getTerrainHeight(gpx, gpz) + 0.25f + sin(rotorAngle * 0.22f) * 0.4f
       drawAt(beaconMesh, gpx, gy, gpz, -rotorAngle * 0.18f, emissive = 0.9f, tint = floatArrayOf(0.05f, 0.85f, 1.0f), surfaceMode = 2f)
+    }
+
+    // Draw Live 3D Crosshair / Target Lock Marker on World Target
+    val aimTarget = currentAimTargetPos
+    if (aimTarget != null && cameraShowcaseMode == CameraShowcaseMode.GAMEPLAY && !isWasted) {
+      val aimTint = if (currentAimTargetLocked) {
+        floatArrayOf(1.0f, 0.16f, 0.18f)
+      } else {
+        floatArrayOf(0.98f, 0.84f, 0.18f)
+      }
+      val aimScale = if (currentAimTargetLocked) 0.58f else 0.38f
+      val ay = aimTarget.y + 0.25f + sin(rotorAngle * 0.45f) * 0.18f
+      drawScaledAt(beaconMesh, aimTarget.x, ay, aimTarget.z, shaderTimeSec * 3.5f, aimScale, emissive = 0.95f, tint = aimTint)
     }
 
     // Draw Rain Streaks

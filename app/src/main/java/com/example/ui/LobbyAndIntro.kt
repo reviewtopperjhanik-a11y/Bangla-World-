@@ -13,10 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,9 +46,11 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -72,22 +72,17 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.game.GameUiState
-import com.example.game.OutfitType
 import com.example.ui.theme.BanglaCrimson
 import com.example.ui.theme.BanglaEmerald
 import com.example.ui.theme.BanglaEmeraldDeep
 import com.example.ui.theme.BanglaGold
 import com.example.ui.theme.HudBorder
 import com.example.ui.theme.HudSurfaceDark
-import com.example.ui.theme.HudSurfaceElevated
 import com.example.ui.theme.HudTextPrimary
 import com.example.ui.theme.HudTextSecondary
 import kotlinx.coroutines.delay
@@ -241,16 +236,21 @@ fun CinematicIntroOverlay(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Image(
-              painter = painterResource(id = R.drawable.character_junior_hero),
-              contentDescription = "জুনিয়র বস চরিত্র",
-              contentScale = ContentScale.Crop,
-              alignment = Alignment.TopCenter,
+            Box(
               modifier = Modifier
-                .size(46.dp)
+                .size(44.dp)
                 .clip(CircleShape)
-                .border(2.dp, BanglaGold, CircleShape),
-            )
+                .background(Brush.radialGradient(listOf(BanglaCrimson, Color(0xFF7F1D1D))))
+                .border(1.5.dp, BanglaGold, CircleShape),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Default.SportsEsports,
+                contentDescription = "বাংলা ওয়ার্ল্ড",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp),
+              )
+            }
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = "বাংলা ওয়ার্ল্ড",
@@ -309,7 +309,6 @@ fun GameLobbyOverlay(
   onOpenRewards: () -> Unit,
   onOpenSettings: () -> Unit,
   onReplayIntro: () -> Unit,
-  onSelectOutfit: (OutfitType) -> Unit,
 ) {
   val infiniteTransition = rememberInfiniteTransition(label = "lobbyPlayPulse")
   val playScale by infiniteTransition.animateFloat(
@@ -359,16 +358,21 @@ fun GameLobbyOverlay(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
           ) {
-            Image(
-              painter = painterResource(id = R.drawable.character_junior_hero),
-              contentDescription = "খেলোয়াড়ের প্রোফাইল ছবি",
-              contentScale = ContentScale.Crop,
-              alignment = Alignment.TopCenter,
+            Box(
               modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
+                .background(BanglaEmeraldDeep)
                 .border(1.5.dp, BanglaGold, CircleShape),
-            )
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Default.Person,
+                contentDescription = "খেলোয়াড়ের প্রোফাইল",
+                tint = BanglaGold,
+                modifier = Modifier.size(22.dp),
+              )
+            }
             Column {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -555,136 +559,13 @@ fun GameLobbyOverlay(
           }
         }
 
-        // Right: Hero Spotlight Card + Zone Pill + Play Button
+        // Right: Active Map Pill + Play CTA Dock (keeps live 3D character open in center)
         Column(
           modifier = Modifier
-            .widthIn(min = 248.dp, max = 310.dp)
+            .widthIn(min = 230.dp, max = 280.dp)
             .fillMaxHeight(),
           verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
         ) {
-          // Hero Character Spotlight Card
-          Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = HudSurfaceElevated,
-            border = BorderStroke(1.2.dp, BanglaGold.copy(alpha = 0.65f)),
-            modifier = Modifier
-              .weight(1f, fill = false)
-              .fillMaxWidth(),
-          ) {
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              // Hero Portrait Showcase
-              Box(
-                modifier = Modifier
-                  .width(78.dp)
-                  .heightIn(min = 104.dp, max = 148.dp)
-                  .clip(RoundedCornerShape(14.dp))
-                  .background(
-                    Brush.verticalGradient(
-                      listOf(Color(0xFF2B1721), Color(0xFF0E1D17)),
-                    ),
-                  )
-                  .border(1.5.dp, BanglaGold.copy(alpha = 0.75f), RoundedCornerShape(14.dp)),
-              ) {
-                Image(
-                  painter = painterResource(id = R.drawable.character_junior_hero),
-                  contentDescription = "জুনিয়র বস হিরো পোর্ট্রেট",
-                  contentScale = ContentScale.Crop,
-                  alignment = Alignment.TopCenter,
-                  modifier = Modifier.fillMaxSize(),
-                )
-              }
-
-              // Character Info & Quick Outfit Switcher
-              Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-              ) {
-                Text(
-                  text = "হিরো: জুনিয়র বস",
-                  style = MaterialTheme.typography.titleSmall,
-                  color = Color.White,
-                  fontWeight = FontWeight.ExtraBold,
-                  maxLines = 1,
-                )
-                Surface(
-                  shape = RoundedCornerShape(8.dp),
-                  color = Color(0xFF23352D),
-                ) {
-                  Text(
-                    text = "${state.equippedOutfit.titleBn} • ${state.equippedWeapon.shortLabelBn} • ক্রাইম ${state.crimeCount}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BanglaGold,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                  )
-                }
-                Text(
-                  text = "পোশাক বাছাই করুন:",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = HudTextSecondary,
-                )
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                  OutfitType.entries.forEach { outfit ->
-                    val unlocked = state.unlockedOutfits.contains(outfit)
-                    val equipped = state.equippedOutfit == outfit
-                    Surface(
-                      onClick = { onSelectOutfit(outfit) },
-                      shape = RoundedCornerShape(10.dp),
-                      color = when {
-                        equipped -> BanglaGold
-                        unlocked -> BanglaEmeraldDeep
-                        else -> Color(0xFF1F2A25)
-                      },
-                      border = BorderStroke(
-                        1.dp,
-                        if (equipped) Color.White else HudBorder,
-                      ),
-                      modifier = Modifier
-                        .heightIn(min = 38.dp)
-                        .testTag("lobby_outfit_${outfit.name}"),
-                    ) {
-                      Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                      ) {
-                        Text(
-                          text = outfit.titleBn.substringBefore(" "),
-                          style = MaterialTheme.typography.labelSmall,
-                          color = if (equipped) Color.Black else Color.White,
-                          fontWeight = FontWeight.Bold,
-                          maxLines = 1,
-                        )
-                        Text(
-                          text = when {
-                            equipped -> "পরা"
-                            unlocked -> "ফ্রি"
-                            else -> "৳${outfit.priceTaka}"
-                          },
-                          style = MaterialTheme.typography.labelSmall,
-                          color = if (equipped) Color(0xFF1F2937) else BanglaGold,
-                          maxLines = 1,
-                        )
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-
           // Active Map / Zone Selector Pill
           Surface(
             onClick = onOpenMap,

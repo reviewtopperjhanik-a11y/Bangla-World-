@@ -1,8 +1,9 @@
 package com.example.ui
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -31,12 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.game.AchievementDefinition
 import com.example.game.BanglaWorldCatalog
 import com.example.game.GameUiState
@@ -70,16 +69,21 @@ fun RewardsAndProfileModal(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                  painter = painterResource(id = R.drawable.character_junior_hero),
-                  contentDescription = "জুনিয়র বস প্রোফাইল ছবি",
-                  contentScale = ContentScale.Crop,
-                  alignment = Alignment.TopCenter,
+                Box(
                   modifier = Modifier
-                    .size(52.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
+                    .background(BanglaEmerald.copy(alpha = 0.25f))
                     .border(2.dp, BanglaGold, CircleShape),
-                )
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Person,
+                    contentDescription = "খেলোয়াড়ের প্রোফাইল",
+                    tint = BanglaGold,
+                    modifier = Modifier.size(28.dp),
+                  )
+                }
                 Spacer(Modifier.width(10.dp))
                 Column {
                   Text(state.playerRankTitleBn, style = MaterialTheme.typography.titleMedium, color = Color.White)

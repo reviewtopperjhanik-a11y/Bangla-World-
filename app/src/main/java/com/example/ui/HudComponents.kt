@@ -25,15 +25,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
@@ -43,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -329,6 +336,155 @@ fun VirtualJoystick(
 }
 
 @Composable
+fun VehicleSteerPad(
+  onSteer: (Float) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var leftDown by remember { mutableStateOf(false) }
+  var rightDown by remember { mutableStateOf(false) }
+
+  DisposableEffect(Unit) {
+    onDispose { onSteer(0f) }
+  }
+
+  fun syncSteer() {
+    val dir = when {
+      leftDown && !rightDown -> -1f
+      rightDown && !leftDown -> 1f
+      else -> 0f
+    }
+    onSteer(dir)
+  }
+
+  Row(
+    modifier = modifier
+      .background(HudSurfaceDark.copy(alpha = 0.72f), RoundedCornerShape(22.dp))
+      .border(1.2.dp, HudBorder, RoundedCornerShape(22.dp))
+      .padding(8.dp)
+      .testTag("vehicle_steer_pad"),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    HoldActionCircleButton(
+      label = "বাম",
+      icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+      color = if (leftDown) BanglaGold else Color(0xFF1F2F28),
+      contentColor = if (leftDown) Color.Black else Color.White,
+      buttonWidth = 70.dp,
+      buttonHeight = 60.dp,
+      testTag = "steer_left_button",
+      onPressChange = { pressed ->
+        if (leftDown != pressed) {
+          leftDown = pressed
+          syncSteer()
+        }
+      },
+    )
+    HoldActionCircleButton(
+      label = "ডান",
+      icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+      color = if (rightDown) BanglaGold else Color(0xFF1F2F28),
+      contentColor = if (rightDown) Color.Black else Color.White,
+      buttonWidth = 70.dp,
+      buttonHeight = 60.dp,
+      testTag = "steer_right_button",
+      onPressChange = { pressed ->
+        if (rightDown != pressed) {
+          rightDown = pressed
+          syncSteer()
+        }
+      },
+    )
+  }
+}
+
+@Composable
+fun TargetCrosshairOverlay(
+  state: GameUiState,
+  modifier: Modifier = Modifier,
+) {
+  val locked = state.hasTargetLock
+  val isTank = state.currentVehicle?.isTank == true
+  val reticleColor = when {
+    locked -> BanglaCrimson
+    state.isAiming || isTank -> BanglaGold
+    else -> Color.White.copy(alpha = 0.88f)
+  }
+
+  Column(
+    modifier = modifier.testTag("target_crosshair_overlay"),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Box(
+      modifier = Modifier.size(if (state.isAiming || locked) 56.dp else 44.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val r = size.minDimension * (if (state.isAiming) 0.36f else 0.42f)
+        val strokePx = if (locked) 2.6.dp.toPx() else 1.8.dp.toPx()
+        val gap = r * 0.48f
+        val arm = r * 0.92f
+
+        // Outer ring when aiming or locked
+        if (state.isAiming || locked || isTank) {
+          drawCircle(
+            color = reticleColor.copy(alpha = if (locked) 0.92f else 0.55f),
+            radius = r,
+            center = Offset(cx, cy),
+            style = Stroke(width = if (locked) 2.dp.toPx() else 1.4.dp.toPx()),
+          )
+        }
+        // 4 crosshair ticks
+        drawLine(reticleColor, Offset(cx - arm, cy), Offset(cx - gap, cy), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawLine(reticleColor, Offset(cx + gap, cy), Offset(cx + arm, cy), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawLine(reticleColor, Offset(cx, cy - arm), Offset(cx, cy - gap), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawLine(reticleColor, Offset(cx, cy + gap), Offset(cx, cy + arm), strokeWidth = strokePx, cap = StrokeCap.Round)
+
+        // Center dot
+        drawCircle(
+          color = if (locked) BanglaCrimson else BanglaGold,
+          radius = if (locked) 3.6.dp.toPx() else 2.5.dp.toPx(),
+          center = Offset(cx, cy),
+        )
+      }
+    }
+
+    if (locked && state.lockedTargetLabel != null) {
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = BanglaCrimson.copy(alpha = 0.88f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+      ) {
+        Text(
+          text = "🎯 লক: ${state.lockedTargetLabel}",
+          style = MaterialTheme.typography.labelSmall,
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+      }
+    } else if (state.isAiming || isTank) {
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = HudSurfaceDark.copy(alpha = 0.78f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, BanglaGold.copy(alpha = 0.6f)),
+      ) {
+        Text(
+          text = if (isTank) "কামান টার্গেট রেডি" else "স্কোপ / ফ্রি এইম",
+          style = MaterialTheme.typography.labelSmall,
+          color = BanglaGold,
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
 fun GameActionCluster(
   state: GameUiState,
   onEnterExit: () -> Unit,
@@ -336,6 +492,10 @@ fun GameActionCluster(
   onJump: () -> Unit,
   onFireChange: (Boolean) -> Unit,
   onCycleWeapon: () -> Unit,
+  onToggleAim: () -> Unit,
+  onCycleTarget: () -> Unit,
+  onDodge: () -> Unit,
+  onQuickMedkit: () -> Unit,
   onThrottle: (Float) -> Unit,
   onNitroBoost: (Boolean) -> Unit,
   onAscend: (Float) -> Unit,
@@ -456,13 +616,147 @@ fun GameActionCluster(
       }
     }
 
-    // Driving Pedals (Tank Cannon + Brake + Turbo + Gas) OR Foot Fire + Jump
+    val inCombatMode = state.currentVehicle == null && !state.ridingMetro &&
+      (state.equippedWeapon != WeaponType.FIST || state.isAiming || state.wantedStars > 0)
+
+    // Contextual Fighting / Gun Mode Controls (Target Scope, Switch Lock, Dodge, Quick Medkit)
+    if (inCombatMode) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        if (state.health < 65f && state.taka >= 150) {
+          Surface(
+            onClick = onQuickMedkit,
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF166534),
+            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFF4ADE80)),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("quick_medkit_button"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(Icons.Default.LocalHospital, contentDescription = "কুইক মেডকিট", tint = Color.White, modifier = Modifier.size(18.dp))
+              Text("মেডকিট", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+        Surface(
+          onClick = onDodge,
+          shape = RoundedCornerShape(14.dp),
+          color = HudSurfaceDark,
+          border = androidx.compose.foundation.BorderStroke(1.2.dp, BanglaEmerald.copy(alpha = 0.8f)),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("dodge_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(Icons.Default.DirectionsRun, contentDescription = "ডজ বা রোল", tint = BanglaEmerald, modifier = Modifier.size(18.dp))
+            Text("ডজ", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+          }
+        }
+        if (state.isAiming || state.hasTargetLock || state.wantedStars > 0) {
+          Surface(
+            onClick = onCycleTarget,
+            shape = RoundedCornerShape(14.dp),
+            color = HudSurfaceDark,
+            border = androidx.compose.foundation.BorderStroke(1.2.dp, BanglaCrimson.copy(alpha = 0.85f)),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("lock_next_target_button"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(Icons.Default.Refresh, contentDescription = "টার্গেট পরিবর্তন", tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
+              Text("লক বদলান", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+        Surface(
+          onClick = onToggleAim,
+          shape = RoundedCornerShape(14.dp),
+          color = if (state.isAiming) BanglaGold else HudSurfaceDark,
+          border = androidx.compose.foundation.BorderStroke(1.4.dp, BanglaGold),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("aim_target_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              Icons.Default.CenterFocusStrong,
+              contentDescription = "টার্গেট ও স্কোপ",
+              tint = if (state.isAiming) Color.Black else BanglaGold,
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = if (state.isAiming) "টার্গেট অন" else "টার্গেট",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (state.isAiming) Color.Black else Color.White,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+      }
+    }
+
+    // Driving Pedals (Tank Target + Cannon + Reverse + Boost + Forward) OR Foot Fire + Jump
     if (state.currentVehicle != null) {
       Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         if (state.currentVehicle.isTank) {
+          Surface(
+            onClick = onToggleAim,
+            shape = RoundedCornerShape(14.dp),
+            color = if (state.isAiming) BanglaGold else HudSurfaceDark,
+            border = androidx.compose.foundation.BorderStroke(1.4.dp, BanglaGold),
+            modifier = Modifier.heightIn(min = 52.dp).testTag("aim_target_button"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(
+                Icons.Default.CenterFocusStrong,
+                contentDescription = "ট্যাংক টার্গেট",
+                tint = if (state.isAiming) Color.Black else BanglaGold,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = "টার্গেট",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (state.isAiming) Color.Black else Color.White,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+          if (state.isAiming || state.hasTargetLock) {
+            Surface(
+              onClick = onCycleTarget,
+              shape = RoundedCornerShape(14.dp),
+              color = HudSurfaceDark,
+              border = androidx.compose.foundation.BorderStroke(1.2.dp, BanglaCrimson),
+              modifier = Modifier.heightIn(min = 52.dp).testTag("lock_next_target_button"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(Icons.Default.Refresh, contentDescription = "লক বদলান", tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
+                Text("লক", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
           HoldActionCircleButton(
             label = "কামান",
             icon = Icons.Default.GpsFixed,
@@ -472,21 +766,22 @@ fun GameActionCluster(
           )
         }
         HoldActionCircleButton(
-          label = "ব্রেক",
+          label = "পিছনে",
           icon = Icons.Default.ArrowDownward,
           color = BanglaCrimson,
           testTag = "brake_button",
-          onPressChange = { pressed -> onThrottle(if (pressed) -0.8f else 0f) },
+          onPressChange = { pressed -> onThrottle(if (pressed) -0.85f else 0f) },
         )
         HoldActionCircleButton(
           label = "বুস্ট",
           icon = Icons.Default.Bolt,
           color = BanglaGold,
+          contentColor = Color.Black,
           testTag = "nitro_button",
           onPressChange = onNitroBoost,
         )
         HoldActionCircleButton(
-          label = "গতি",
+          label = "সামনে",
           icon = Icons.Default.ArrowUpward,
           color = BanglaEmerald,
           testTag = "gas_button",
@@ -529,13 +824,19 @@ private fun HoldActionCircleButton(
   color: Color,
   testTag: String,
   onPressChange: (Boolean) -> Unit,
+  contentColor: Color = Color.White,
+  buttonWidth: androidx.compose.ui.unit.Dp = 66.dp,
+  buttonHeight: androidx.compose.ui.unit.Dp = 58.dp,
 ) {
+  DisposableEffect(Unit) {
+    onDispose { onPressChange(false) }
+  }
   Surface(
     shape = RoundedCornerShape(16.dp),
-    color = color.copy(alpha = 0.9f),
+    color = color.copy(alpha = 0.92f),
     border = androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = 0.6f)),
     modifier = Modifier
-      .size(width = 66.dp, height = 58.dp)
+      .size(width = buttonWidth, height = buttonHeight)
       .testTag(testTag)
       .pointerInput(Unit) {
         awaitPointerEventScope {
@@ -551,8 +852,8 @@ private fun HoldActionCircleButton(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
-      Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(20.dp))
-      Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+      Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(20.dp))
+      Text(label, style = MaterialTheme.typography.labelSmall, color = contentColor, fontWeight = FontWeight.Bold)
     }
   }
 }
