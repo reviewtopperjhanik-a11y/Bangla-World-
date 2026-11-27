@@ -83,6 +83,8 @@ data class EngineTelemetry(
   val collectedGems: Int,
   val missionEvent: MissionProgressEvent?,
   val zoneBlockedEvent: WorldZone?,
+  val waypointReachedEvent: Boolean = false,
+  val trafficHitEvent: Boolean = false,
 )
 
 enum class MissionProgressEvent {
@@ -104,12 +106,13 @@ class BanglaWorldRenderer(
 ) : GLSurfaceView.Renderer {
 
   private companion object {
-    const val WORLD_MIN_X = -335f
-    const val WORLD_MAX_X = 465f
-    const val WORLD_MIN_Z = -325f
-    const val WORLD_MAX_Z = 595f
-    const val METRO_TRACK_X = -34f
-    const val METRO_DECK_Y = 8.5f
+    const val WORLD_MIN_X = BanglaWorldCatalog.WORLD_MIN_X
+    const val WORLD_MAX_X = BanglaWorldCatalog.WORLD_MAX_X
+    const val WORLD_MIN_Z = BanglaWorldCatalog.WORLD_MIN_Z
+    const val WORLD_MAX_Z = BanglaWorldCatalog.WORLD_MAX_Z
+    const val METRO_TRACK_X = -46f
+    const val METRO_DECK_Y = 9.0f
+    val METRO_STATIONS = listOf(-180f, -95f, 25f, 118f)
   }
 
   private lateinit var shader: ShaderProgram
@@ -146,6 +149,8 @@ class BanglaWorldRenderer(
   @Volatile var ownedProperties: Set<String> = emptySet()
   @Volatile var activeMission: MissionDefinition? = null
   @Volatile var missionPickedUp: Boolean = false
+  @Volatile var gpsWaypointX: Float? = null
+  @Volatile var gpsWaypointZ: Float? = null
   @Volatile var stamina: Float = 100f
   @Volatile var fuel: Float = 100f
 
@@ -160,133 +165,149 @@ class BanglaWorldRenderer(
   private var ridingMetro = false
   private var rotorAngle = 0f
 
-  // MRT-6 Metro State (-125 Uttara .. +95 Motijheel)
-  private var metroZ = -65f
+  // MRT-6 Metro State (-180 Uttara .. +118 Motijheel)
+  private var metroZ = -95f
   private var metroDir = 1f
   private var metroPauseTimer = 2.0f
 
   private val camPos = Vec3(0f, 4.4f, 23f)
 
-  // Vehicles distributed across Dhaka & all Bangladesh divisions
+  // Vehicles distributed cleanly along roads across all Bangladesh divisions
   private val worldVehicles = mutableListOf(
-    ParkedVehicle(VehicleType.RICKSHAW, Vec3(-4.2f, 0f, 10f), 0.1f),
-    ParkedVehicle(VehicleType.BICYCLE, Vec3(4.2f, 0f, 14f), -0.3f),
-    ParkedVehicle(VehicleType.CNG, Vec3(-4.2f, 0f, -10f), 0f),
-    ParkedVehicle(VehicleType.CAR, Vec3(4.2f, 0f, -21f), 3.14f),
-    ParkedVehicle(VehicleType.BUS, Vec3(-4.2f, 0f, 46f), 0f),
-    ParkedVehicle(VehicleType.RICKSHAW, Vec3(36f, 0f, 48f), 1.2f),
-    ParkedVehicle(VehicleType.BICYCLE, Vec3(66f, 0f, -11f), -1.5f),
-    ParkedVehicle(VehicleType.BOAT, Vec3(-62f, -0.25f, 145f), 1.57f),   // Sadarghat Buriganga
-    ParkedVehicle(VehicleType.BOAT, Vec3(-35f, -0.25f, 260f), 2.9f),    // Padma River
-    ParkedVehicle(VehicleType.BOAT, Vec3(338f, -0.25f, 455f), 1.2f),    // Cox's Bazar shore
-    ParkedVehicle(VehicleType.HELICOPTER, Vec3(-72f, 0f, -138f), 0.3f), // Airport apron
-    ParkedVehicle(VehicleType.PLANE, Vec3(-96f, 0f, -182f), 0.0f),      // Airport runway
+    ParkedVehicle(VehicleType.RICKSHAW, Vec3(-4.0f, 0f, 10f), 0.1f),
+    ParkedVehicle(VehicleType.BICYCLE, Vec3(4.0f, 0f, 14f), -0.3f),
+    ParkedVehicle(VehicleType.CNG, Vec3(-4.0f, 0f, -8f), 0f),
+    ParkedVehicle(VehicleType.CAR, Vec3(4.0f, 0f, -20f), 3.14f),
+    ParkedVehicle(VehicleType.BUS, Vec3(-4.0f, 0f, 68f), 0f),
+    ParkedVehicle(VehicleType.RICKSHAW, Vec3(58f, 0f, 82f), 1.2f),
+    ParkedVehicle(VehicleType.BICYCLE, Vec3(54f, 0f, -16f), -1.5f),
+    ParkedVehicle(VehicleType.BOAT, Vec3(-95f, -0.25f, 226f), 1.57f),    // Sadarghat Buriganga
+    ParkedVehicle(VehicleType.BOAT, Vec3(-55f, -0.25f, 460f), 2.9f),     // Mighty Padma
+    ParkedVehicle(VehicleType.BOAT, Vec3(690f, -0.25f, 880f), 1.2f),     // Cox's Bazar shore
+    ParkedVehicle(VehicleType.BOAT, Vec3(105f, -0.25f, 1120f), 0.5f),    // Kuakata sea
+    ParkedVehicle(VehicleType.HELICOPTER, Vec3(-172f, 0f, -210f), 0.3f), // Airport apron
+    ParkedVehicle(VehicleType.PLANE, Vec3(-211f, 0f, -265f), 0.0f),      // Airport runway
     // Regional City Vehicles
-    ParkedVehicle(VehicleType.RICKSHAW, Vec3(-240f, 0f, -6f), 1.4f),    // Rajshahi
-    ParkedVehicle(VehicleType.BICYCLE, Vec3(-170f, 0f, -172f), 0.4f),   // Bogura
-    ParkedVehicle(VehicleType.CAR, Vec3(-45f, 0f, -252f), 1.57f),       // Rangpur
-    ParkedVehicle(VehicleType.CNG, Vec3(230f, 0f, -56f), 0.0f),         // Sylhet
-    ParkedVehicle(VehicleType.CAR, Vec3(240f, 0f, 178f), 1.57f),        // Chattogram
-    ParkedVehicle(VehicleType.CAR, Vec3(-10f, 0f, 152f), 0.0f),         // Mawa Padma Bridge entrance
-    ParkedVehicle(VehicleType.CNG, Vec3(-156f, 0f, 438f), 0.8f),        // Bagerhat
-    ParkedVehicle(VehicleType.CAR, Vec3(270f, 0f, 422f), 0.0f),         // Cox's Bazar Marine Drive
+    ParkedVehicle(VehicleType.RICKSHAW, Vec3(-456f, 0f, -26f), 1.4f),    // Rajshahi
+    ParkedVehicle(VehicleType.BICYCLE, Vec3(-335f, 0f, -316f), 0.4f),    // Bogura
+    ParkedVehicle(VehicleType.CAR, Vec3(-115f, 0f, -572f), 1.57f),       // Rangpur
+    ParkedVehicle(VehicleType.CNG, Vec3(-12f, 0f, -370f), -1.57f),       // Mymensingh
+    ParkedVehicle(VehicleType.CNG, Vec3(436f, 0f, -106f), 0.0f),         // Sylhet
+    ParkedVehicle(VehicleType.CNG, Vec3(312f, 0f, 155f), 0.0f),          // Cumilla
+    ParkedVehicle(VehicleType.CAR, Vec3(456f, 0f, 325f), 1.57f),         // Chattogram
+    ParkedVehicle(VehicleType.CAR, Vec3(-4f, 0f, 260f), 0.0f),           // Mawa Padma Bridge entrance
+    ParkedVehicle(VehicleType.CNG, Vec3(-335f, 0f, 820f), 0.8f),         // Bagerhat
+    ParkedVehicle(VehicleType.CAR, Vec3(100f, 0f, 845f), 0.0f),          // Barishal
+    ParkedVehicle(VehicleType.CAR, Vec3(576f, 0f, 820f), 0.0f),          // Cox's Bazar Marine Drive
   )
 
   private val collectibles = mutableListOf(
     WorldCollectible(1, 0f, 2f, false),
     WorldCollectible(2, 0f, -20f, false),
-    WorldCollectible(3, 32f, -15f, false),
-    WorldCollectible(4, 82f, -15f, true),    // Hatirjheel Bridge Gem
-    WorldCollectible(5, 42f, 44f, false),
-    WorldCollectible(6, 84f, 68f, false),
-    WorldCollectible(7, -84f, 68f, true),    // Lalbagh Courtyard Gem
-    WorldCollectible(8, -28f, 102f, false),
-    WorldCollectible(9, -82f, -125f, true),  // Airport Gem
-    WorldCollectible(10, -43f, -68f, false),
-    WorldCollectible(11, -245f, -6f, false), // Rajshahi
-    WorldCollectible(12, -245f, -38f, true), // Rajshahi Mango Gem
-    WorldCollectible(13, -175f, -182f, false),
-    WorldCollectible(14, -45f, -260f, true), // Rangpur Gem
-    WorldCollectible(15, 235f, -31f, false), // Sylhet Keane Bridge
-    WorldCollectible(16, 325f, -170f, true), // Jaflong Gem
-    WorldCollectible(17, 0f, 250f, false),   // Padma Bridge North Span
-    WorldCollectible(18, 0f, 315f, true),    // Padma Bridge Center Gem
-    WorldCollectible(19, -90f, 445f, false), // Khulna
-    WorldCollectible(20, -165f, 438f, true), // Bagerhat Gem
-    WorldCollectible(21, -130f, 520f, false),
-    WorldCollectible(22, 245f, 185f, false), // Chattogram
-    WorldCollectible(23, 385f, 185f, true),  // Nilgiri Peak Gem
-    WorldCollectible(24, 290f, 445f, false), // Cox's Bazar
-    WorldCollectible(25, 405f, 545f, true),  // Saint Martin Gem
+    WorldCollectible(3, 42f, -20f, false),
+    WorldCollectible(4, 130f, -20f, true),    // Hatirjheel Bridge Gem
+    WorldCollectible(5, 65f, 75f, false),
+    WorldCollectible(6, 125f, 85f, false),
+    WorldCollectible(7, -110f, 48f, true),    // Lalbagh Courtyard Gem
+    WorldCollectible(8, -55f, 148f, false),
+    WorldCollectible(9, -180f, -180f, true),  // Airport Gem
+    WorldCollectible(10, -76f, -70f, false),
+    WorldCollectible(11, -35f, -370f, true),  // Mymensingh Gem
+    WorldCollectible(12, -460f, -25f, false), // Rajshahi
+    WorldCollectible(13, -460f, -80f, true),  // Rajshahi Gem
+    WorldCollectible(14, -340f, -320f, false),
+    WorldCollectible(15, -110f, -575f, true), // Rangpur Gem
+    WorldCollectible(16, 440f, -68f, false),  // Sylhet Keane Bridge
+    WorldCollectible(17, 580f, -350f, true),  // Jaflong Gem
+    WorldCollectible(18, 0f, 420f, false),    // Padma Bridge North Span
+    WorldCollectible(19, 0f, 520f, true),     // Padma Bridge Center Gem
+    WorldCollectible(20, -170f, 820f, false), // Khulna
+    WorldCollectible(21, -345f, 820f, true),  // Bagerhat Gem
+    WorldCollectible(22, -290f, 1020f, false),// Sundarbans
+    WorldCollectible(23, 100f, 1040f, true),  // Kuakata Gem
+    WorldCollectible(24, 310f, 165f, false),  // Cumilla
+    WorldCollectible(25, 460f, 330f, false),  // Chattogram
+    WorldCollectible(26, 695f, 350f, true),   // Nilgiri Peak Gem
+    WorldCollectible(27, 580f, 880f, false),  // Cox's Bazar
+    WorldCollectible(28, 790f, 1110f, true),  // Saint Martin Gem
   )
 
   private val aiTraffic = listOf(
-    // Dhaka North-South Central Avenue
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-2.6f, 0f, -5f), 0f, -12f, 125f, 1f, 6.2f, alongZ = true),
-    AiTrafficAgent(VehicleType.CNG, Vec3(2.6f, 0f, 75f), 3.14f, -12f, 125f, -1f, 12.5f, alongZ = true),
-    AiTrafficAgent(VehicleType.BUS, Vec3(-2.6f, 0f, 40f), 0f, -12f, 125f, 1f, 9.5f, alongZ = true),
-    // Dhaka West Sangsad Bypass & North Spine
-    AiTrafficAgent(VehicleType.CAR, Vec3(-41f, 0f, -80f), 0f, -120f, -20f, 1f, 14f, alongZ = true),
-    AiTrafficAgent(VehicleType.CNG, Vec3(2.6f, 0f, -180f), 3.14f, -265f, -115f, -1f, 13f, alongZ = true),
-    // Dhaka East-West & Hatirjheel Bridge
-    AiTrafficAgent(VehicleType.CAR, Vec3(10f, 0f, -17.2f), 1.57f, -80f, 150f, 1f, 15.5f, alongZ = false),
-    AiTrafficAgent(VehicleType.CNG, Vec3(95f, 0f, -12.8f), -1.57f, -80f, 150f, -1f, 12.0f, alongZ = false),
-    // DU - Shaheed Minar - Chattogram Road
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(20f, 0f, 72.2f), 1.57f, -45f, 120f, 1f, 6.5f, alongZ = false),
-    // Padma Bridge Live Highway Traffic (climbs ramp -> crosses river -> descends!)
-    AiTrafficAgent(VehicleType.BUS, Vec3(-3.0f, 0f, 200f), 0f, 160f, 425f, 1f, 14.0f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(3.0f, 0f, 340f), 3.14f, 160f, 425f, -1f, 18.0f, alongZ = true),
-    // Regional City Traffic
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-242.5f, 0f, -40f), 0f, -110f, -5f, 1f, 6.0f, alongZ = true),
-    AiTrafficAgent(VehicleType.CNG, Vec3(232.5f, 0f, -75f), 0f, -100f, -18f, 1f, 11.0f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(242.5f, 0f, 180f), 0f, 140f, 280f, 1f, 14.5f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(272.5f, 0f, 420f), 0f, 365f, 520f, 1f, 14.0f, alongZ = true),
+    // Dhaka Central Spine (x = 0, z = -15..200)
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-2.8f, 0f, 5f), 0f, -15f, 195f, 1f, 7.0f, alongZ = true),
+    AiTrafficAgent(VehicleType.CNG, Vec3(2.8f, 0f, 120f), 3.14f, -15f, 195f, -1f, 14.5f, alongZ = true),
+    AiTrafficAgent(VehicleType.BUS, Vec3(-2.8f, 0f, 65f), 0f, -15f, 195f, 1f, 11.5f, alongZ = true),
+    // Dhaka West Sangsad Bypass & North Highway
+    AiTrafficAgent(VehicleType.CAR, Vec3(-74f, 0f, -90f), 0f, -145f, -25f, 1f, 18f, alongZ = true),
+    AiTrafficAgent(VehicleType.CNG, Vec3(2.8f, 0f, -260f), 3.14f, -660f, -155f, -1f, 20f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(-2.8f, 0f, -520f), 0f, -660f, -155f, 1f, 24f, alongZ = true),
+    // Dhaka East-West Highway & Hatirjheel Bridge (z = -20)
+    AiTrafficAgent(VehicleType.CAR, Vec3(10f, 0f, -22.2f), 1.57f, -135f, 430f, 1f, 22f, alongZ = false),
+    AiTrafficAgent(VehicleType.CNG, Vec3(250f, 0f, -17.8f), -1.57f, -135f, 430f, -1f, 16f, alongZ = false),
+    AiTrafficAgent(VehicleType.CAR, Vec3(-280f, 0f, -22.2f), 1.57f, -455f, -5f, 1f, 24f, alongZ = false),
+    // DU - Shaheed Minar - Cumilla - Chattogram Road (z = 85)
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(25f, 0f, 87.2f), 1.57f, -135f, 205f, 1f, 7.2f, alongZ = false),
+    AiTrafficAgent(VehicleType.BUS, Vec3(280f, 0f, 82.8f), -1.57f, 220f, 455f, -1f, 18f, alongZ = false),
+    // Padma Bridge Live Highway Traffic (climbs 85u ramp -> crosses 270u span -> descends!)
+    AiTrafficAgent(VehicleType.BUS, Vec3(-3.2f, 0f, 310f), 0f, 255f, 725f, 1f, 20f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(3.2f, 0f, 560f), 3.14f, 255f, 725f, -1f, 25f, alongZ = true),
+    // Regional Highways
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-457.5f, 0f, -120f), 0f, -310f, -25f, 1f, 7.0f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(-310f, 0f, -322.2f), 1.57f, -450f, -165f, 1f, 22f, alongZ = false),
+    AiTrafficAgent(VehicleType.CNG, Vec3(437.5f, 0f, -150f), 0f, -205f, -25f, 1f, 14f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(457.5f, 0f, 280f), 0f, 95f, 680f, 1f, 22f, alongZ = true),
+    AiTrafficAgent(VehicleType.BUS, Vec3(-120f, 0f, 817.8f), 1.57f, -350f, 110f, 1f, 19f, alongZ = false),
+    AiTrafficAgent(VehicleType.CAR, Vec3(577.5f, 0f, 820f), 0f, 705f, 1020f, 1f, 20f, alongZ = true),
   )
 
   private val pedestrians = mutableListOf(
     // Dhaka: Sangsad South Plaza & Manik Mia Ave
-    NpcPedestrian(Vec3(-12f, 0.7f, -24f), 1.57f, -18f, -24f, 18f, -24f, true, 2.3f, 0f, 0xFF008751, 0xFF1F3A5F),
-    NpcPedestrian(Vec3(14f, 0.7f, -28f), -1.57f, -15f, -28f, 16f, -28f, false, 2.1f, 1.2f, 0xFFF4EDE0, 0xFFEDE8DF),
-    NpcPedestrian(Vec3(9f, 0f, 4f), 0f, 9f, -8f, 9f, 25f, true, 2.5f, 0.6f, 0xFF1976D2, 0xFF263238),
-    NpcPedestrian(Vec3(-9f, 0f, 18f), 3.14f, -9f, 0f, -9f, 36f, false, 2.2f, 2.0f, 0xFFE65100, 0xFF3E2723),
+    NpcPedestrian(Vec3(-14f, 0.7f, -38f), 1.57f, -22f, -38f, 22f, -38f, true, 2.3f, 0f, 0xFF008751, 0xFF1F3A5F),
+    NpcPedestrian(Vec3(16f, 0.7f, -44f), -1.57f, -18f, -44f, 20f, -44f, false, 2.1f, 1.2f, 0xFFF4EDE0, 0xFFEDE8DF),
+    NpcPedestrian(Vec3(10f, 0f, 8f), 0f, 10f, -10f, 10f, 34f, true, 2.5f, 0.6f, 0xFF1976D2, 0xFF263238),
+    NpcPedestrian(Vec3(-10f, 0f, 24f), 3.14f, -10f, 4f, -10f, 46f, false, 2.2f, 2.0f, 0xFFE65100, 0xFF3E2723),
     // Farmgate Metro & Kawran Bazar
-    NpcPedestrian(Vec3(-23f, 0f, -10f), 0f, -23f, -22f, -23f, 12f, true, 2.6f, 0.3f, 0xFF008751, 0xFF212121),
-    NpcPedestrian(Vec3(-21f, 0f, 92f), 3.14f, -21f, 80f, -21f, 108f, false, 2.4f, 1.7f, 0xFFD86C70, 0xFF4E342E),
-    // Shaheed Minar & Curzon Hall (DU Students!)
-    NpcPedestrian(Vec3(34f, 0f, 60f), 1.57f, 28f, 60f, 56f, 60f, true, 2.4f, 2.2f, 0xFFF4B400, 0xFF1F3A5F),
-    NpcPedestrian(Vec3(48f, 0f, 63f), -1.57f, 32f, 63f, 58f, 63f, false, 2.0f, 0.9f, 0xFFD92B3A, 0xFFF5F5F5),
-    NpcPedestrian(Vec3(72f, 0f, 75f), 1.57f, 66f, 75f, 98f, 75f, true, 2.3f, 1.4f, 0xFF7B1FA2, 0xFFEDE8DF),
-    NpcPedestrian(Vec3(94f, 0f, 76f), -1.57f, 68f, 76f, 100f, 76f, false, 2.2f, 3.0f, 0xFF00897B, 0xFF263238),
-    // Lalbagh Fort Courtyard & Gate
-    NpcPedestrian(Vec3(-70f, 0f, 68f), 1.57f, -72f, 68f, -50f, 68f, true, 2.1f, 0.4f, 0xFFF4EDE0, 0xFF5D4037),
-    NpcPedestrian(Vec3(-84f, 0f, 83f), 0f, -84f, 76f, -84f, 102f, true, 2.3f, 1.9f, 0xFF1565C0, 0xFF212121),
+    NpcPedestrian(Vec3(-33f, 0f, 12f), 0f, -33f, -6f, -33f, 38f, true, 2.6f, 0.3f, 0xFF008751, 0xFF212121),
+    NpcPedestrian(Vec3(-30f, 0f, 118f), 3.14f, -30f, 98f, -30f, 134f, false, 2.4f, 1.7f, 0xFFD86C70, 0xFF4E342E),
+    // Shaheed Minar & Curzon Hall (DU Students)
+    NpcPedestrian(Vec3(52f, 0f, 70f), 1.57f, 45f, 70f, 84f, 70f, true, 2.4f, 2.2f, 0xFFF4B400, 0xFF1F3A5F),
+    NpcPedestrian(Vec3(72f, 0f, 73f), -1.57f, 48f, 73f, 86f, 73f, false, 2.0f, 0.9f, 0xFFD92B3A, 0xFFF5F5F5),
+    NpcPedestrian(Vec3(110f, 0f, 100f), 1.57f, 98f, 100f, 145f, 100f, true, 2.3f, 1.4f, 0xFF7B1FA2, 0xFFEDE8DF),
+    NpcPedestrian(Vec3(138f, 0f, 102f), -1.57f, 102f, 102f, 148f, 102f, false, 2.2f, 3.0f, 0xFF00897B, 0xFF263238),
+    // Lalbagh Fort Gate & Courtyard
+    NpcPedestrian(Vec3(-84f, 0f, 72f), 1.57f, -95f, 72f, -68f, 72f, true, 2.1f, 0.4f, 0xFFF4EDE0, 0xFF5D4037),
+    NpcPedestrian(Vec3(-110f, 0f, 34f), 0f, -110f, 26f, -110f, 40f, true, 2.3f, 1.9f, 0xFF1565C0, 0xFF212121),
     // Ahsan Manzil & Sadarghat
-    NpcPedestrian(Vec3(-38f, 0f, 98f), 1.57f, -48f, 98f, -10f, 98f, true, 2.4f, 2.5f, 0xFFD86C70, 0xFF3E2723),
-    NpcPedestrian(Vec3(-16f, 0f, 101f), -1.57f, -44f, 101f, -8f, 101f, false, 2.1f, 0.8f, 0xFF2E7D32, 0xFF1B6B7A),
-    NpcPedestrian(Vec3(-64f, 0f, 128f), 1.57f, -78f, 128f, -54f, 128f, true, 2.5f, 1.1f, 0xFFF5F5F5, 0xFF124652),
+    NpcPedestrian(Vec3(-65f, 0f, 162f), 1.57f, -82f, 162f, -30f, 162f, true, 2.4f, 2.5f, 0xFFD86C70, 0xFF3E2723),
+    NpcPedestrian(Vec3(-38f, 0f, 165f), -1.57f, -78f, 165f, -26f, 165f, false, 2.1f, 0.8f, 0xFF2E7D32, 0xFF1B6B7A),
+    NpcPedestrian(Vec3(-104f, 0f, 198f), 1.57f, -118f, 198f, -92f, 198f, true, 2.5f, 1.1f, 0xFFF5F5F5, 0xFF124652),
     // Hatirjheel & Airport
-    NpcPedestrian(Vec3(35f, 0f, -26f), 0f, 35f, -34f, 35f, -4f, true, 2.6f, 0.2f, 0xFFD92B3A, 0xFF212429),
-    NpcPedestrian(Vec3(-60f, 0f, -135f), 0f, -60f, -160f, -60f, -126f, true, 2.5f, 1.6f, 0xFF0288D1, 0xFF263238),
-    // Rajshahi, Bogura & Rangpur
-    NpcPedestrian(Vec3(-252f, 0f, -10f), 1.57f, -262f, -10f, -228f, -10f, true, 2.2f, 0.5f, 0xFFE65100, 0xFFEDE8DF),
-    NpcPedestrian(Vec3(-232f, 0f, -14f), -1.57f, -256f, -14f, -224f, -14f, false, 2.3f, 2.1f, 0xFF008751, 0xFF1F3A5F),
-    NpcPedestrian(Vec3(-175f, 0f, -176f), 1.57f, -188f, -176f, -158f, -176f, true, 2.1f, 1.3f, 0xFFAD1457, 0xFF3E2723),
-    NpcPedestrian(Vec3(-55f, 0f, -260f), 1.57f, -68f, -260f, -25f, -260f, true, 2.3f, 0.7f, 0xFFF4EDE0, 0xFF1B6B7A),
+    NpcPedestrian(Vec3(52f, 0f, -34f), 0f, 52f, -48f, 52f, -26f, true, 2.6f, 0.2f, 0xFFD92B3A, 0xFF212429),
+    NpcPedestrian(Vec3(-164f, 0f, -205f), 0f, -164f, -238f, -164f, -185f, true, 2.5f, 1.6f, 0xFF0288D1, 0xFF263238),
+    // Mymensingh, Rajshahi, Bogura & Rangpur
+    NpcPedestrian(Vec3(-48f, 0f, -380f), 1.57f, -64f, -380f, -22f, -380f, true, 2.2f, 0.9f, 0xFFE91E63, 0xFF1F3A5F),
+    NpcPedestrian(Vec3(-486f, 0f, -36f), 1.57f, -512f, -36f, -472f, -36f, true, 2.2f, 0.5f, 0xFFE65100, 0xFFEDE8DF),
+    NpcPedestrian(Vec3(-445f, 0f, -36f), -1.57f, -450f, -36f, -425f, -36f, false, 2.3f, 2.1f, 0xFF008751, 0xFF1F3A5F),
+    NpcPedestrian(Vec3(-340f, 0f, -336f), 1.57f, -362f, -336f, -315f, -336f, true, 2.1f, 1.3f, 0xFFAD1457, 0xFF3E2723),
+    NpcPedestrian(Vec3(-110f, 0f, -595f), 1.57f, -135f, -595f, -85f, -595f, true, 2.3f, 0.7f, 0xFFF4EDE0, 0xFF1B6B7A),
     // Sylhet & Tea Gardens
-    NpcPedestrian(Vec3(226f, 0f, -54f), 1.57f, 214f, -54f, 248f, -54f, true, 2.4f, 1.8f, 0xFF2E7D32, 0xFF263238),
-    NpcPedestrian(Vec3(284f, 0f, -105f), 1.57f, 276f, -105f, 305f, -105f, true, 2.0f, 0.4f, 0xFFD86C70, 0xFF5D4037),
-    // Khulna, Bagerhat & Padma Mawa
-    NpcPedestrian(Vec3(-10f, 0f, 152f), 1.57f, -18f, 152f, 18f, 152f, true, 2.3f, 1.0f, 0xFF1976D2, 0xFF212121),
-    NpcPedestrian(Vec3(-165f, 0f, 434f), 1.57f, -182f, 434f, -145f, 434f, true, 2.2f, 2.4f, 0xFFF4EDE0, 0xFFEDE8DF),
-    NpcPedestrian(Vec3(-95f, 0f, 438f), 1.57f, -110f, 438f, -72f, 438f, true, 2.4f, 0.9f, 0xFF008751, 0xFF1F3A5F),
-    // Chattogram & Bandarban Nilgiri
-    NpcPedestrian(Vec3(236f, 0f, 174f), 1.57f, 224f, 174f, 256f, 174f, true, 2.5f, 1.5f, 0xFFF4B400, 0xFF212429),
-    NpcPedestrian(Vec3(382f, 18f, 178f), 1.57f, 376f, 178f, 394f, 178f, true, 1.9f, 0.3f, 0xFFD92B3A, 0xFF263238),
+    NpcPedestrian(Vec3(425f, 0f, -108f), 1.57f, 410f, -108f, 430f, -108f, true, 2.4f, 1.8f, 0xFF2E7D32, 0xFF263238),
+    NpcPedestrian(Vec3(512f, 0f, -220f), 1.57f, 495f, -220f, 540f, -220f, true, 2.0f, 0.4f, 0xFFD86C70, 0xFF5D4037),
+    // Khulna, Bagerhat, Barishal, Kuakata & Padma Mawa
+    NpcPedestrian(Vec3(-14f, 0f, 260f), 1.57f, -22f, 260f, -10f, 260f, true, 2.3f, 1.0f, 0xFF1976D2, 0xFF212121),
+    NpcPedestrian(Vec3(-345f, 0f, 842f), 1.57f, -365f, 842f, -320f, 842f, true, 2.2f, 2.4f, 0xFFF4EDE0, 0xFFEDE8DF),
+    NpcPedestrian(Vec3(-170f, 0f, 808f), 1.57f, -192f, 808f, -148f, 808f, true, 2.4f, 0.9f, 0xFF008751, 0xFF1F3A5F),
+    NpcPedestrian(Vec3(115f, 0f, 808f), 1.57f, 92f, 808f, 138f, 808f, true, 2.2f, 0.6f, 0xFF00ACC1, 0xFF263238),
+    NpcPedestrian(Vec3(105f, 0f, 1082f), 1.57f, 85f, 1082f, 130f, 1082f, true, 2.1f, 1.3f, 0xFFFFB74D, 0xFF1F3A5F),
+    // Cumilla, Chattogram & Bandarban Nilgiri
+    NpcPedestrian(Vec3(328f, 0f, 152f), 1.57f, 320f, 152f, 342f, 152f, true, 2.2f, 1.1f, 0xFFD84315, 0xFFEDE8DF),
+    NpcPedestrian(Vec3(446f, 0f, 315f), 0f, 446f, 295f, 446f, 345f, true, 2.5f, 1.5f, 0xFFF4B400, 0xFF212429),
+    NpcPedestrian(Vec3(722f, 22f, 340f), 1.57f, 714f, 340f, 736f, 340f, true, 1.9f, 0.3f, 0xFFD92B3A, 0xFF263238),
     // Cox's Bazar Beach Tourists & Saint Martin
-    NpcPedestrian(Vec3(298f, 0f, 410f), 0f, 298f, 392f, 298f, 455f, true, 2.3f, 0.7f, 0xFF00ACC1, 0xFFF5F5F5),
-    NpcPedestrian(Vec3(302f, 0f, 480f), 3.14f, 302f, 445f, 302f, 505f, false, 2.1f, 2.0f, 0xFFFF7043, 0xFF1F3A5F),
-    NpcPedestrian(Vec3(282f, 0f, 430f), 0f, 282f, 405f, 282f, 465f, true, 2.4f, 1.2f, 0xFFE91E63, 0xFF3E2723),
-    NpcPedestrian(Vec3(408f, 0.35f, 540f), 1.57f, 395f, 540f, 418f, 540f, true, 2.0f, 0.5f, 0xFFF4B400, 0xFF008751),
+    NpcPedestrian(Vec3(618f, 0f, 820f), 0f, 618f, 760f, 618f, 870f, true, 2.3f, 0.7f, 0xFF00ACC1, 0xFFF5F5F5),
+    NpcPedestrian(Vec3(622f, 0f, 920f), 3.14f, 622f, 890f, 622f, 980f, false, 2.1f, 2.0f, 0xFFFF7043, 0xFF1F3A5F),
+    NpcPedestrian(Vec3(592f, 0f, 850f), 0f, 592f, 810f, 592f, 895f, true, 2.4f, 1.2f, 0xFFE91E63, 0xFF3E2723),
+    NpcPedestrian(Vec3(792f, 0.45f, 1104f), 1.57f, 778f, 1104f, 804f, 1104f, true, 2.0f, 0.5f, 0xFFF4B400, 0xFF008751),
   )
 
   private val rainDrops = Array(140) {
@@ -302,6 +323,7 @@ class BanglaWorldRenderer(
   private var pendingCoins = 0
   private var pendingGems = 0
   private var lastBlockedNoticeTime = 0L
+  private var lastTrafficHitTime = 0L
 
   override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
     GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -332,7 +354,7 @@ class BanglaWorldRenderer(
   override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
     GLES20.glViewport(0, 0, width, height)
     val ratio = width.toFloat() / maxOf(1, height).toFloat()
-    Matrix.perspectiveM(projMatrix, 0, 56f, ratio, 0.4f, 680f)
+    Matrix.perspectiveM(projMatrix, 0, 56f, ratio, 0.4f, 1100f)
   }
 
   override fun onDrawFrame(gl: GL10?) {
@@ -345,12 +367,28 @@ class BanglaWorldRenderer(
     renderScene()
 
     telemetryAccum += dt
-    if (telemetryAccum >= 0.08f || stepResult.missionEvent != null || stepResult.zoneBlockedEvent != null || stepResult.collectedCoins > 0 || stepResult.collectedGems > 0) {
+    if (telemetryAccum >= 0.08f ||
+      stepResult.missionEvent != null ||
+      stepResult.zoneBlockedEvent != null ||
+      stepResult.waypointReachedEvent ||
+      stepResult.trafficHitEvent ||
+      stepResult.collectedCoins > 0 ||
+      stepResult.collectedGems > 0
+    ) {
       telemetryAccum = 0f
       pendingCoins = 0
       pendingGems = 0
       onTelemetry(stepResult)
     }
+  }
+
+  private fun pushOutWorld(pos: Vec3, radius: Float): Boolean {
+    val grid = worldBuild?.colliderGrid ?: return false
+    var hit = false
+    repeat(2) {
+      if (grid.pushOutAll(pos, radius)) hit = true
+    }
+    return hit
   }
 
   private fun processCommands() {
@@ -360,9 +398,15 @@ class BanglaWorldRenderer(
         is EngineCommand.TeleportTo -> {
           currentVehicleIdx = null
           ridingMetro = false
-          playerPos.x = cmd.x
-          playerPos.z = cmd.z
-          playerPos.y = DhakaWorldBuilder.getTerrainHeight(cmd.x, cmd.z)
+          playerPos.x = cmd.x.coerceIn(WORLD_MIN_X, WORLD_MAX_X)
+          playerPos.z = cmd.z.coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
+          if (DhakaWorldBuilder.isWaterAt(playerPos.x, playerPos.z)) {
+            val dry = findNearestDrySpot(playerPos.x, playerPos.z)
+            playerPos.x = dry.x
+            playerPos.z = dry.z
+          }
+          pushOutWorld(playerPos, 0.65f)
+          playerPos.y = DhakaWorldBuilder.getTerrainHeight(playerPos.x, playerPos.z)
           playerVelY = 0f
         }
         is EngineCommand.SpawnVehicle -> {
@@ -373,9 +417,7 @@ class BanglaWorldRenderer(
           val sy = if (cmd.type.isWatercraft) -0.25f else DhakaWorldBuilder.getTerrainHeight(sx, sz)
           val spawnPos = Vec3(sx, sy, sz)
           if (!cmd.type.isAircraft && !cmd.type.isWatercraft) {
-            repeat(2) {
-              worldBuild?.colliders?.forEach { it.pushOut(spawnPos, cmd.type.collisionRadius) }
-            }
+            pushOutWorld(spawnPos, cmd.type.collisionRadius)
             spawnPos.y = DhakaWorldBuilder.getTerrainHeight(spawnPos.x, spawnPos.z)
           }
           worldVehicles.add(ParkedVehicle(cmd.type, spawnPos, playerYaw))
@@ -385,7 +427,7 @@ class BanglaWorldRenderer(
           if (ridingMetro) {
             ridingMetro = false
             playerPos.x = METRO_TRACK_X + 9.5f
-            playerPos.z = metroZ.coerceIn(-128f, 98f)
+            playerPos.z = metroZ.coerceIn(-182f, 120f)
             playerPos.y = DhakaWorldBuilder.getTerrainHeight(playerPos.x, playerPos.z)
             playerVelY = 0f
           } else if (currentVehicleIdx != null) {
@@ -411,9 +453,7 @@ class BanglaWorldRenderer(
                 }
               }
               playerPos.y = DhakaWorldBuilder.getTerrainHeight(playerPos.x, playerPos.z)
-              repeat(2) {
-                worldBuild?.colliders?.forEach { it.pushOut(playerPos, 0.65f) }
-              }
+              pushOutWorld(playerPos, 0.65f)
               playerVelY = 0f
             }
           } else {
@@ -460,7 +500,7 @@ class BanglaWorldRenderer(
           if (vIdx == null && !ridingMetro) {
             val ground = DhakaWorldBuilder.getTerrainHeight(playerPos.x, playerPos.z)
             if (playerPos.y <= ground + 0.1f) {
-              playerVelY = 7.2f
+              playerVelY = 7.4f
             }
           }
         }
@@ -479,34 +519,33 @@ class BanglaWorldRenderer(
     }
     rotorAngle = (rotorAngle + dt * 16f) % (2f * PI.toFloat())
 
-    // 1. Update MRT-6 Metro Rail (-125 Uttara, -65 Mirpur-10, -5 Farmgate, +95 Motijheel)
+    // 1. Update MRT-6 Metro Rail (-180 Uttara, -95 Mirpur-10, +25 Farmgate, +118 Motijheel)
     if (metroPauseTimer > 0f) {
       metroPauseTimer -= dt
     } else {
       val prevZ = metroZ
-      metroZ += metroDir * 17f * dt
-      for (sz in listOf(-125f, -65f, -5f, 95f)) {
+      metroZ += metroDir * 20f * dt
+      for (sz in METRO_STATIONS) {
         if ((prevZ < sz && metroZ >= sz) || (prevZ > sz && metroZ <= sz)) {
           metroZ = sz
-          metroPauseTimer = 3.0f
-          if (sz >= 95f) metroDir = -1f
-          if (sz <= -125f) metroDir = 1f
+          metroPauseTimer = 2.8f
+          if (sz >= 118f) metroDir = -1f
+          if (sz <= -180f) metroDir = 1f
           break
         }
       }
-      if (metroZ > 98f) { metroZ = 98f; metroDir = -1f }
-      if (metroZ < -128f) { metroZ = -128f; metroDir = 1f }
+      if (metroZ > 120f) { metroZ = 120f; metroDir = -1f }
+      if (metroZ < -182f) { metroZ = -182f; metroDir = 1f }
     }
 
-    // 2. Update AI Traffic (follows bridge ramps + yields to player/vehicles)
+    // 2. Update AI Traffic (follows bridge ramps + yields to player + spatial grid guard)
     for (agent in aiTraffic) {
       val step = agent.speed * dt
       val nextX = if (agent.alongZ) agent.pos.x else agent.pos.x + agent.dir * step
       val nextZ = if (agent.alongZ) agent.pos.z + agent.dir * step else agent.pos.z
 
-      // Yield if player or driven vehicle is directly in front of this AI car
       val distToPlayer = Math3D.dist2D(nextX, nextZ, playerPos.x, playerPos.z)
-      val blockRadius = agent.type.collisionRadius + (currentVehicleIdx?.let { worldVehicles[it].type.collisionRadius } ?: 0.8f) + 1.4f
+      val blockRadius = agent.type.collisionRadius + (currentVehicleIdx?.let { worldVehicles[it].type.collisionRadius } ?: 0.8f) + 1.5f
       if (distToPlayer < blockRadius && abs(agent.pos.y - playerPos.y) < 3.0f) {
         continue
       }
@@ -535,6 +574,7 @@ class BanglaWorldRenderer(
         }
       }
       agent.pos.y = DhakaWorldBuilder.getTerrainHeight(agent.pos.x, agent.pos.z)
+      worldBuild?.colliderGrid?.pushOutAll(agent.pos, agent.type.collisionRadius * 0.9f)
     }
 
     // 3. Update Animated NPC Pedestrians across Bangladesh
@@ -552,7 +592,6 @@ class BanglaWorldRenderer(
         val desiredYaw = kotlin.math.atan2(dirX, dirZ)
         npc.yawRad = Math3D.lerpAngle(npc.yawRad, desiredYaw, dt * 8f)
 
-        // Pause briefly if player's vehicle is right in front of NPC
         val dPlayer = Math3D.dist2D(npc.pos.x + dirX * 1.2f, npc.pos.z + dirZ * 1.2f, playerPos.x, playerPos.z)
         if (dPlayer > 1.8f) {
           npc.pos.x += dirX * npc.walkSpeed * dt
@@ -579,6 +618,7 @@ class BanglaWorldRenderer(
     var staminaDelta = 0.8f * dt
     var fuelDelta = 0f
     var blockedZone: WorldZone? = null
+    var trafficHit = false
 
     val vIdx = currentVehicleIdx
     if (ridingMetro) {
@@ -586,7 +626,7 @@ class BanglaWorldRenderer(
       playerPos.y = METRO_DECK_Y + 0.9f
       playerPos.z = metroZ
       playerYaw = if (metroDir > 0) 0f else PI.toFloat()
-      speedKmh = if (metroPauseTimer > 0f) 0 else 64
+      speedKmh = if (metroPauseTimer > 0f) 0 else 72
     } else if (vIdx != null) {
       val v = worldVehicles[vIdx]
       val forwardInput = when {
@@ -618,7 +658,7 @@ class BanglaWorldRenderer(
       v.yawRad -= steerInput * turnFactor * dt
 
       val totalMove = abs(v.speed) * dt
-      val subSteps = ceil((totalMove / 0.45f).toDouble()).toInt().coerceIn(1, 5)
+      val subSteps = ceil((totalMove / 0.45f).toDouble()).toInt().coerceIn(1, 6)
       val subDt = dt / subSteps
 
       if (v.type.isAircraft) {
@@ -626,14 +666,12 @@ class BanglaWorldRenderer(
         v.pos.z = (v.pos.z + cos(v.yawRad) * v.speed * dt).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
         val ground = DhakaWorldBuilder.getTerrainHeight(v.pos.x, v.pos.z)
         if (abs(ascendInput) > 0.05f) {
-          v.pos.y = (v.pos.y + ascendInput * 12f * dt).coerceIn(ground, 58f)
-        } else if (v.type == VehicleType.PLANE && abs(v.speed) > 18f && v.pos.y < ground + 12f) {
-          v.pos.y += 4.5f * dt
+          v.pos.y = (v.pos.y + ascendInput * 14f * dt).coerceIn(ground, 72f)
+        } else if (v.type == VehicleType.PLANE && abs(v.speed) > 18f && v.pos.y < ground + 14f) {
+          v.pos.y += 5.0f * dt
         }
         if (v.pos.y <= ground + 1.5f) {
-          repeat(2) {
-            worldBuild?.colliders?.forEach { it.pushOut(v.pos, v.type.collisionRadius) }
-          }
+          pushOutWorld(v.pos, v.type.collisionRadius)
         }
         if (v.pos.y < ground) v.pos.y = ground
       } else {
@@ -660,7 +698,6 @@ class BanglaWorldRenderer(
             }
             v.pos.y = -0.25f
           } else {
-            // Land vehicle: keep out of deep rivers/ocean (bridges are excluded by isWaterAt)
             if (!DhakaWorldBuilder.isWaterAt(stepX, stepZ)) {
               v.pos.x = stepX
               v.pos.z = stepZ
@@ -672,13 +709,9 @@ class BanglaWorldRenderer(
             v.pos.y = DhakaWorldBuilder.getTerrainHeight(v.pos.x, v.pos.z)
           }
 
-          // Multi-pass AABB wall/building/bridge guardrail resolution
-          repeat(2) {
-            worldBuild?.colliders?.forEach { c ->
-              if (c.pushOut(v.pos, v.type.collisionRadius)) {
-                collidedAny = true
-              }
-            }
+          // O(1) Spatial Hash Grid wall/building/bridge guardrail resolution
+          if (pushOutWorld(v.pos, v.type.collisionRadius)) {
+            collidedAny = true
           }
 
           // Solid Vehicle-to-Vehicle collisions (other parked vehicles)
@@ -699,6 +732,7 @@ class BanglaWorldRenderer(
             val combined = v.type.collisionRadius + agent.type.collisionRadius
             if (Math3D.pushOutCircle(v.pos, agent.pos.x, agent.pos.z, combined)) {
               collidedAny = true
+              if (abs(v.speed) > 14f) trafficHit = true
             }
           }
 
@@ -715,17 +749,20 @@ class BanglaWorldRenderer(
       playerPos.y = v.pos.y
       playerPos.z = v.pos.z
       playerYaw = v.yawRad
-      speedKmh = (abs(v.speed) * 3.2f).toInt()
+      speedKmh = (abs(v.speed) * 3.0f).toInt()
       if (!v.type.usesFuel && abs(v.speed) > 0.6f) {
         walkCycle += dt * abs(v.speed) * 1.1f
       }
     } else {
-      // On-foot Movement with sub-stepped building, vehicle, and NPC collisions
+      // On-foot Movement with camera-relative screen directions & O(1) spatial grid collision
       val mag = sqrt(joyX * joyX + joyY * joyY).coerceAtMost(1f)
       if (mag > 0.08f) {
         val sprintBoost = if (stamina > 10f) 1.0f else 0.6f
-        val moveSpeed = 10.5f * mag * sprintBoost
-        val inputAngle = kotlin.math.atan2(joyX, -joyY)
+        val moveSpeed = 11.5f * mag * sprintBoost
+        // Camera looks along (sin(camYawOffset), 0, cos(camYawOffset)) with up=(0,1,0).
+        // Screen right is (-cos(camYawOffset), 0, +sin(camYawOffset)) = angle (camYawOffset - PI/2),
+        // hence -joyX aligns joyX > 0 (right) with screen right!
+        val inputAngle = kotlin.math.atan2(-joyX, -joyY)
         val worldAngle = camYawOffset + inputAngle
         playerYaw = Math3D.lerpAngle(playerYaw, worldAngle, dt * 10f)
 
@@ -745,9 +782,7 @@ class BanglaWorldRenderer(
             playerPos.x = nextX
             playerPos.z = nextZ
           }
-          repeat(2) {
-            worldBuild?.colliders?.forEach { it.pushOut(playerPos, 0.62f) }
-          }
+          pushOutWorld(playerPos, 0.62f)
           for (v in worldVehicles) {
             if (abs(playerPos.y - v.pos.y) < 2.5f) {
               Math3D.pushOutCircle(playerPos, v.pos.x, v.pos.z, v.type.collisionRadius + 0.45f)
@@ -783,8 +818,8 @@ class BanglaWorldRenderer(
     // 5. Smooth third-person orbit camera
     val camDist = when {
       ridingMetro -> 20f
-      vIdx != null && worldVehicles[vIdx].type.isAircraft -> 15.5f
-      vIdx != null -> 9.4f
+      vIdx != null && worldVehicles[vIdx].type.isAircraft -> 16.5f
+      vIdx != null -> 9.6f
       else -> 6.8f
     }
     if (vIdx != null && abs(worldVehicles[vIdx].speed) > 1.0f) {
@@ -820,7 +855,7 @@ class BanglaWorldRenderer(
     for (c in collectibles) {
       if (c.respawnTimer > 0f) {
         c.respawnTimer = (c.respawnTimer - dt).coerceAtLeast(0f)
-      } else if (Math3D.dist2D(playerPos.x, playerPos.z, c.x, c.z) < 3.5f) {
+      } else if (Math3D.dist2D(playerPos.x, playerPos.z, c.x, c.z) < 3.6f) {
         c.respawnTimer = 45f
         if (c.isGem) pendingGems += 1 else pendingCoins += 1
       }
@@ -844,15 +879,27 @@ class BanglaWorldRenderer(
       if (!missionPickedUp) {
         val dPick = Math3D.dist2D(playerPos.x, playerPos.z, mission.pickupX, mission.pickupZ)
         val vehicleOk = mission.requiredVehicle == null || (vIdx != null && worldVehicles[vIdx].type == mission.requiredVehicle)
-        if (dPick < 7.0f && vehicleOk) {
+        if (dPick < 7.5f && vehicleOk) {
           missionPickedUp = true
           missionEvent = MissionProgressEvent.PICKED_UP
         }
       } else {
         val dDrop = Math3D.dist2D(playerPos.x, playerPos.z, mission.dropX, mission.dropZ)
-        if (dDrop < 8.5f) {
+        if (dDrop < 9.0f) {
           missionEvent = MissionProgressEvent.COMPLETED
         }
+      }
+    }
+
+    // 10. GPS Waypoint arrival check
+    var waypointReached = false
+    val gpx = gpsWaypointX
+    val gpz = gpsWaypointZ
+    if (gpx != null && gpz != null) {
+      if (Math3D.dist2D(playerPos.x, playerPos.z, gpx, gpz) < 12f) {
+        gpsWaypointX = null
+        gpsWaypointZ = null
+        waypointReached = true
       }
     }
 
@@ -863,6 +910,13 @@ class BanglaWorldRenderer(
         blockedZone
       } else {
         null
+      }
+    val emitTrafficHit =
+      if (trafficHit && nowMs - lastTrafficHitTime > 2200L) {
+        lastTrafficHitTime = nowMs
+        true
+      } else {
+        false
       }
 
     return EngineTelemetry(
@@ -887,11 +941,13 @@ class BanglaWorldRenderer(
       collectedGems = pendingGems,
       missionEvent = missionEvent,
       zoneBlockedEvent = emitBlocked,
+      waypointReachedEvent = waypointReached,
+      trafficHitEvent = emitTrafficHit,
     )
   }
 
   private fun findNearestDrySpot(x: Float, z: Float): Vec3 {
-    for (r in listOf(4f, 8f, 12f, 18f, 24f)) {
+    for (r in listOf(4f, 8f, 12f, 18f, 24f, 34f)) {
       for (step in 0 until 8) {
         val angle = (step * PI / 4.0).toFloat()
         val tx = (x + cos(angle) * r).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
@@ -901,16 +957,16 @@ class BanglaWorldRenderer(
         }
       }
     }
-    return if (x > 250f) Vec3(305f, 0f, z.coerceIn(370f, 510f)) else Vec3(-68f, 0f, 130f)
+    return if (x > 450f) Vec3(580f, 0f, z.coerceIn(720f, 960f)) else Vec3(-108f, 0f, 198f)
   }
 
   private fun zoneAt(x: Float, z: Float): WorldZone {
     return when {
-      x > 170f && z > 355f -> WorldZone.COXS_BAZAR
-      x > 170f && z < 85f -> WorldZone.SYLHET
-      x > 170f -> WorldZone.BANDARBAN_SYLHET
-      z > 164f -> WorldZone.PADMA_SUNDARBANS
-      x < -155f || z < -190f -> WorldZone.NORTH_BENGAL
+      x > 495f && z > 660f -> WorldZone.COXS_BAZAR
+      x > 290f && z < 45f -> WorldZone.SYLHET
+      x > 250f -> WorldZone.BANDARBAN_SYLHET
+      z > 255f -> WorldZone.PADMA_SUNDARBANS
+      x < -250f || z < -285f -> WorldZone.NORTH_BENGAL
       else -> WorldZone.DHAKA
     }
   }
@@ -970,9 +1026,9 @@ class BanglaWorldRenderer(
     GLES20.glUniform3f(shader.uAmbientColorLoc, ambR, ambG, ambB)
     GLES20.glUniform3f(shader.uFogColorLoc, skyR, skyG, skyB)
     val fogDensity = when (graphicsQuality) {
-      GraphicsQuality.LOW -> 0.0052f
-      GraphicsQuality.MEDIUM -> 0.0028f
-      GraphicsQuality.HIGH -> 0.0019f
+      GraphicsQuality.LOW -> 0.0046f
+      GraphicsQuality.MEDIUM -> 0.0022f
+      GraphicsQuality.HIGH -> 0.0014f
     }
     GLES20.glUniform1f(shader.uFogDensityLoc, if (weatherMode == WeatherMode.RAIN) fogDensity * 1.6f else fogDensity)
 
@@ -986,7 +1042,7 @@ class BanglaWorldRenderer(
     // Draw Moving MRT-6 Metro Train
     drawAt(metroTrainMesh, METRO_TRACK_X, METRO_DECK_Y + 0.5f, metroZ, if (metroDir > 0) 0f else PI.toFloat(), emissive = if (isNight) 0.35f else 0f)
 
-    val cullRange = if (graphicsQuality == GraphicsQuality.LOW) 120f else 240f
+    val cullRange = if (graphicsQuality == GraphicsQuality.LOW) 160f else 320f
 
     // Draw Parked/Driven Vehicles
     for (v in worldVehicles) {
@@ -1013,25 +1069,23 @@ class BanglaWorldRenderer(
     }
 
     // Draw Animated City Pedestrians
-    val npcRange = if (graphicsQuality == GraphicsQuality.LOW) 75f else 180f
+    val npcRange = if (graphicsQuality == GraphicsQuality.LOW) 90f else 220f
     for (npc in pedestrians) {
       if (Math3D.dist2D(playerPos.x, playerPos.z, npc.pos.x, npc.pos.z) > npcRange) continue
       drawCharacter(npc.pos.x, npc.pos.y, npc.pos.z, npc.yawRad, npc.walkCycle, npc.shirtColor, npc.pantsColor, false, seatedMode = null)
     }
 
-    // Draw Player (on foot OR properly seated on Bicycle / Rickshaw!)
+    // Draw Player (on foot OR seated on Bicycle / Rickshaw)
     val currVeh = currentVehicleIdx?.let { worldVehicles[it].type }
     if (!ridingMetro && (currVeh == null || currVeh == VehicleType.BICYCLE || currVeh == VehicleType.RICKSHAW)) {
       var px = playerPos.x
       var py = playerPos.y
       var pz = playerPos.z
       if (currVeh == VehicleType.BICYCLE) {
-        // Place rider directly on the bicycle saddle (z = -0.34 in vehicle local space)
         px += sin(playerYaw) * (-0.34f)
         pz += cos(playerYaw) * (-0.34f)
         py += 0.50f
       } else if (currVeh == VehicleType.RICKSHAW) {
-        // Place rider directly on the rickshaw puller seat (z = +0.34 in vehicle local space)
         px += sin(playerYaw) * 0.34f
         pz += cos(playerYaw) * 0.34f
         py += 0.46f
@@ -1075,6 +1129,14 @@ class BanglaWorldRenderer(
       drawAt(beaconMesh, bx, by, bz, rotorAngle * 0.15f, emissive = 0.8f, tint = tint)
     }
 
+    // Draw Custom GPS Waypoint Cyan Beacon
+    val gpx = gpsWaypointX
+    val gpz = gpsWaypointZ
+    if (gpx != null && gpz != null) {
+      val gy = DhakaWorldBuilder.getTerrainHeight(gpx, gpz) + 0.25f + sin(rotorAngle * 0.22f) * 0.4f
+      drawAt(beaconMesh, gpx, gy, gpz, -rotorAngle * 0.18f, emissive = 0.9f, tint = floatArrayOf(0.05f, 0.85f, 1.0f))
+    }
+
     // Draw Rain Streaks
     if (weatherMode == WeatherMode.RAIN && graphicsQuality != GraphicsQuality.LOW) {
       for (drop in rainDrops) {
@@ -1099,7 +1161,6 @@ class BanglaWorldRenderer(
     val pantsRgb = Math3D.colorToRgb(pantsHex)
 
     if (seatedMode == VehicleType.BICYCLE || seatedMode == VehicleType.RICKSHAW) {
-      // Seated riding pose: torso leaned forward, arms gripping handlebar, legs pedaling forward-downward!
       val torsoPitch = 14f
       val armPitch = -54f
       val pedalSwing = sin(cycle) * 24f
@@ -1126,7 +1187,6 @@ class BanglaWorldRenderer(
       return
     }
 
-    // Standard Walking / Idle Pose
     val swing = sin(cycle) * 28f
     drawTransformed(if (hasHelmet) pm.helmetMesh else pm.headMesh, x, y + 1.38f, z, yawRad, 0f, floatArrayOf(1f, 1f, 1f))
     drawTransformed(pm.torsoMesh, x, y + 1.02f, z, yawRad, 0f, shirtRgb)

@@ -1,7 +1,9 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,15 +21,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.DirectionsBike
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,18 +50,27 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.game.BanglaWorldCatalog
 import com.example.game.GameUiState
 import com.example.game.GraphicsQuality
 import com.example.game.HudModal
+import com.example.game.LandmarkInfo
 import com.example.game.MissionDefinition
 import com.example.game.OutfitType
 import com.example.game.PropertyDefinition
@@ -268,7 +281,7 @@ fun GarageAndOutfitModal(
                 ) {
                   Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Icon(
-                      imageVector = if (vehicle.isAircraft) Icons.Default.Flight else Icons.Default.DirectionsBike,
+                      imageVector = if (vehicle.isAircraft) Icons.Default.Flight else Icons.AutoMirrored.Filled.DirectionsBike,
                       contentDescription = vehicle.titleBn,
                       tint = if (owned) BanglaEmerald else BanglaGold,
                       modifier = Modifier.size(28.dp),
@@ -416,57 +429,402 @@ fun GarageAndOutfitModal(
 fun MapAndZonesModal(
   state: GameUiState,
   onSelectZone: (WorldZone) -> Unit,
+  onSetGpsWaypoint: (Float, Float, String) -> Unit,
+  onClearGpsWaypoint: () -> Unit,
+  onTravelToLandmark: (LandmarkInfo) -> Unit,
   onClose: () -> Unit,
 ) {
-  ModalContainer(
-    title = "বাংলাদেশ ম্যাপ (${state.discoveredLandmarkIds.size}/${BanglaWorldCatalog.landmarks.size} স্থান)",
-    onClose = onClose,
+  BackHandler { onClose() }
+  var selectedTab by remember { mutableIntStateOf(0) }
+  var selectedLandmark by remember {
+    mutableStateOf(
+      BanglaWorldCatalog.landmarks.minByOrNull {
+        kotlin.math.hypot((it.x - state.playerX).toDouble(), (it.z - state.playerZ).toDouble())
+      }
+    )
+  }
+  var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+
+  val spanX = BanglaWorldCatalog.WORLD_MAX_X - BanglaWorldCatalog.WORLD_MIN_X
+  val spanZ = BanglaWorldCatalog.WORLD_MAX_Z - BanglaWorldCatalog.WORLD_MIN_Z
+
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(Color(0xD905120C))
+      .padding(10.dp),
+    contentAlignment = Alignment.Center,
   ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      items(WorldZone.entries) { zone ->
-        val unlocked = state.unlockedZones.contains(zone)
-        val isHere = state.currentZone == zone
-        Surface(
-          shape = RoundedCornerShape(16.dp),
-          color = Color(0xFF1E2D26),
-          border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (isHere) BanglaEmerald else HudBorder,
-          ),
+    Surface(
+      shape = RoundedCornerShape(22.dp),
+      color = HudSurfaceElevated,
+      border = androidx.compose.foundation.BorderStroke(1.5.dp, BanglaEmerald.copy(alpha = 0.7f)),
+      modifier = Modifier.fillMaxSize().testTag("full_map_modal"),
+    ) {
+      Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+        // Header Row
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-              Icon(
-                imageVector = if (unlocked) Icons.Default.Map else Icons.Default.Lock,
-                contentDescription = zone.titleBn,
-                tint = if (unlocked) BanglaEmerald else BanglaGold,
-              )
-              Spacer(Modifier.width(12.dp))
-              Column {
-                Text(zone.titleBn, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text(zone.subtitleBn, style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
-                if (!unlocked) {
-                  Text(
-                    "আনলক শর্ত: ${zone.requiredMissions}টি মিশন অথবা ৳${zone.unlockTaka}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BanglaGold,
+          Column {
+            Text(
+              text = "বাংলাদেশ ফুল ম্যাপ (${state.discoveredLandmarkIds.size}/${BanglaWorldCatalog.landmarks.size} স্থান)",
+              style = MaterialTheme.typography.titleLarge,
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "ম্যাপে যেকোনো জায়গায় ট্যাপ করে GPS মার্কার সেট করুন বা ল্যান্ডমার্কে ভ্রমণ করুন",
+              style = MaterialTheme.typography.labelSmall,
+              color = HudTextSecondary,
+            )
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(
+              selected = selectedTab == 0,
+              onClick = { selectedTab = 0 },
+              label = { Text("ইন্টারেক্টিভ ম্যাপ") },
+            )
+            FilterChip(
+              selected = selectedTab == 1,
+              onClick = { selectedTab = 1 },
+              label = { Text("জোন ও আনলক") },
+            )
+            if (state.gpsWaypointX != null) {
+              OutlinedButton(
+                onClick = onClearGpsWaypoint,
+                modifier = Modifier.height(40.dp).testTag("clear_gps_button"),
+              ) {
+                Text("GPS মুছুন", color = Color(0xFF22D3EE))
+              }
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp).testTag("close_modal_button")) {
+              Icon(Icons.Default.Close, contentDescription = "বন্ধ করুন", tint = Color.White)
+            }
+          }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        if (selectedTab == 0) {
+          Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Left: Full Interactive Bangladesh Map Canvas
+            Surface(
+              shape = RoundedCornerShape(18.dp),
+              color = Color(0xFF0A1D24),
+              border = androidx.compose.foundation.BorderStroke(1.dp, HudBorder),
+              modifier = Modifier.weight(1f).fillMaxHeight(),
+            ) {
+              Canvas(
+                modifier = Modifier
+                  .fillMaxSize()
+                  .onSizeChanged { canvasSize = it }
+                  .testTag("interactive_bangladesh_canvas")
+                  .pointerInput(state.unlockedZones) {
+                    detectTapGestures { offset ->
+                      if (canvasSize.width <= 0 || canvasSize.height <= 0) return@detectTapGestures
+                      val w = canvasSize.width.toFloat()
+                      val h = canvasSize.height.toFloat()
+                      val pad = 0.04f
+                      val normX = ((offset.x / w) - pad) / (1f - 2f * pad)
+                      val normZ = ((offset.y / h) - pad) / (1f - 2f * pad)
+                      val worldX = (BanglaWorldCatalog.WORLD_MIN_X + normX * spanX)
+                        .coerceIn(BanglaWorldCatalog.WORLD_MIN_X, BanglaWorldCatalog.WORLD_MAX_X)
+                      val worldZ = (BanglaWorldCatalog.WORLD_MIN_Z + normZ * spanZ)
+                        .coerceIn(BanglaWorldCatalog.WORLD_MIN_Z, BanglaWorldCatalog.WORLD_MAX_Z)
+
+                      // Check if tap hits near a landmark pin
+                      val tappedLandmark = BanglaWorldCatalog.landmarks.minByOrNull { lm ->
+                        val lx = (pad + ((lm.x - BanglaWorldCatalog.WORLD_MIN_X) / spanX) * (1f - 2f * pad)) * w
+                        val ly = (pad + ((lm.z - BanglaWorldCatalog.WORLD_MIN_Z) / spanZ) * (1f - 2f * pad)) * h
+                        kotlin.math.hypot(offset.x - lx, offset.y - ly)
+                      }
+                      val tappedDistPx = tappedLandmark?.let { lm ->
+                        val lx = (pad + ((lm.x - BanglaWorldCatalog.WORLD_MIN_X) / spanX) * (1f - 2f * pad)) * w
+                        val ly = (pad + ((lm.z - BanglaWorldCatalog.WORLD_MIN_Z) / spanZ) * (1f - 2f * pad)) * h
+                        kotlin.math.hypot(offset.x - lx, offset.y - ly)
+                      } ?: Float.MAX_VALUE
+
+                      if (tappedLandmark != null && tappedDistPx < 42f) {
+                        selectedLandmark = tappedLandmark
+                        onSetGpsWaypoint(tappedLandmark.x, tappedLandmark.z, tappedLandmark.nameBn)
+                      } else {
+                        selectedLandmark = null
+                        onSetGpsWaypoint(worldX, worldZ, "কাস্টম GPS (${worldX.toInt()}, ${worldZ.toInt()})")
+                      }
+                    }
+                  },
+              ) {
+                val w = size.width
+                val h = size.height
+                val pad = 0.04f
+                fun toX(wx: Float): Float = (pad + ((wx - BanglaWorldCatalog.WORLD_MIN_X) / spanX) * (1f - 2f * pad)) * w
+                fun toY(wz: Float): Float = (pad + ((wz - BanglaWorldCatalog.WORLD_MIN_Z) / spanZ) * (1f - 2f * pad)) * h
+
+                // Bay of Bengal sea tint
+                drawRect(color = Color(0xFF0A2A3B))
+
+                // Bangladesh Landmass Polygon
+                val bdPath = Path().apply {
+                  moveTo(toX(-140f), toY(-690f))
+                  lineTo(toX(80f), toY(-470f))
+                  lineTo(toX(670f), toY(-450f))
+                  lineTo(toX(530f), toY(50f))
+                  lineTo(toX(780f), toY(360f))
+                  lineTo(toX(720f), toY(1080f))
+                  lineTo(toX(540f), toY(1060f))
+                  lineTo(toX(180f), toY(1095f))
+                  lineTo(toX(-390f), toY(1095f))
+                  lineTo(toX(-560f), toY(40f))
+                  close()
+                }
+                drawPath(bdPath, color = Color(0xFF173E2D))
+                drawPath(bdPath, color = BanglaEmerald, style = Stroke(width = 3.5f))
+
+                // Rivers
+                drawLine(Color(0xFF1E88E5), Offset(toX(-520f), toY(495f)), Offset(toX(260f), toY(495f)), strokeWidth = 14f)
+                drawLine(Color(0xFF1E88E5), Offset(toX(-240f), toY(227f)), Offset(toX(250f), toY(227f)), strokeWidth = 5f)
+                drawLine(Color(0xFF1E88E5), Offset(toX(310f), toY(-68f)), Offset(toX(620f), toY(-68f)), strokeWidth = 5f)
+                drawLine(Color(0xFF1E88E5), Offset(toX(310f), toY(415f)), Offset(toX(650f), toY(415f)), strokeWidth = 6f)
+                drawLine(Color(0xFF1E88E5), Offset(toX(-575f), toY(-260f)), Offset(toX(-575f), toY(240f)), strokeWidth = 8f)
+
+                // Saint Martin Coral Island
+                drawCircle(color = Color(0xFF2E7D32), radius = 10f, center = Offset(toX(790f), toY(1110f)))
+                drawCircle(color = Color(0xFF26C6DA), radius = 12f, center = Offset(toX(790f), toY(1110f)), style = Stroke(width = 2f))
+
+                // All Roads
+                for (r in BanglaWorldCatalog.roadNetwork) {
+                  drawLine(
+                    color = Color(0xFFD1D5DB),
+                    start = Offset(toX(if (r.alongZ) r.cx else r.minX), toY(if (r.alongZ) r.minZ else r.cz)),
+                    end = Offset(toX(if (r.alongZ) r.cx else r.maxX), toY(if (r.alongZ) r.maxZ else r.cz)),
+                    strokeWidth = 3.4f,
+                    cap = StrokeCap.Round,
                   )
+                }
+                // All Bridges
+                for (b in BanglaWorldCatalog.bridgeSpans) {
+                  drawLine(
+                    color = BanglaGold,
+                    start = Offset(toX(if (b.alongZ) b.cx else b.minX), toY(if (b.alongZ) b.minZ else b.cz)),
+                    end = Offset(toX(if (b.alongZ) b.cx else b.maxX), toY(if (b.alongZ) b.maxZ else b.cz)),
+                    strokeWidth = 4.6f,
+                    cap = StrokeCap.Round,
+                  )
+                }
+
+                // Buyable Properties
+                for (prop in BanglaWorldCatalog.properties) {
+                  val owned = state.ownedProperties.contains(prop.id)
+                  drawCircle(
+                    color = if (owned) Color(0xFF4ADE80) else Color(0xFF93C5FD),
+                    radius = 4.5f,
+                    center = Offset(toX(prop.x), toY(prop.z)),
+                  )
+                }
+
+                // Landmarks
+                for (lm in BanglaWorldCatalog.landmarks) {
+                  val lx = toX(lm.x)
+                  val ly = toY(lm.z)
+                  val unlocked = state.unlockedZones.contains(lm.zone)
+                  val discovered = state.discoveredLandmarkIds.contains(lm.id)
+                  val isSelected = selectedLandmark?.id == lm.id
+                  if (isSelected) {
+                    drawCircle(color = Color.White.copy(alpha = 0.35f), radius = 14f, center = Offset(lx, ly))
+                  }
+                  drawCircle(
+                    color = when {
+                      !unlocked -> Color(0xFF6B7280)
+                      discovered -> BanglaGold
+                      else -> Color.White
+                    },
+                    radius = if (isSelected) 7.5f else 5.5f,
+                    center = Offset(lx, ly),
+                  )
+                }
+
+                val px = toX(state.playerX)
+                val py = toY(state.playerZ)
+
+                // GPS Waypoint
+                if (state.gpsWaypointX != null && state.gpsWaypointZ != null) {
+                  val gx = toX(state.gpsWaypointX)
+                  val gy = toY(state.gpsWaypointZ)
+                  drawLine(Color(0xFF22D3EE), Offset(px, py), Offset(gx, gy), strokeWidth = 3f, cap = StrokeCap.Round)
+                  drawCircle(Color(0xFF22D3EE), radius = 9f, center = Offset(gx, gy))
+                  drawCircle(Color.White, radius = 3.5f, center = Offset(gx, gy))
+                }
+
+                // Active Mission
+                state.activeMission?.let { m ->
+                  val tx = toX(if (!state.missionPickedUp) m.pickupX else m.dropX)
+                  val ty = toY(if (!state.missionPickedUp) m.pickupZ else m.dropZ)
+                  val mc = if (!state.missionPickedUp) Color(0xFF4ADE80) else BanglaCrimson
+                  drawLine(mc, Offset(px, py), Offset(tx, ty), strokeWidth = 3.5f, cap = StrokeCap.Round)
+                  drawCircle(mc, radius = 9f, center = Offset(tx, ty))
+                }
+
+                // Player Arrow
+                val dirX = kotlin.math.sin(state.playerYawRad)
+                val dirY = kotlin.math.cos(state.playerYawRad)
+                drawCircle(color = Color.White, radius = 8f, center = Offset(px, py))
+                drawLine(
+                  color = BanglaCrimson,
+                  start = Offset(px, py),
+                  end = Offset(px + dirX * 15f, py + dirY * 15f),
+                  strokeWidth = 4f,
+                  cap = StrokeCap.Round,
+                )
+              }
+            }
+
+            // Right: Inspector & Landmark Quick Actions
+            Column(
+              modifier = Modifier.width(245.dp).fillMaxHeight(),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF1A2922),
+                border = androidx.compose.foundation.BorderStroke(1.dp, HudBorder),
+              ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  val lm = selectedLandmark
+                  if (lm != null) {
+                    val zoneUnlocked = state.unlockedZones.contains(lm.zone)
+                    val distM = kotlin.math.hypot((lm.x - state.playerX).toDouble(), (lm.z - state.playerZ).toDouble()).toInt()
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      Icon(Icons.Default.LocationOn, contentDescription = null, tint = BanglaGold, modifier = Modifier.size(18.dp))
+                      Text(lm.nameBn, style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    Text("${lm.zone.titleBn} • দূরত্ব: ${distM}m", style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      Button(
+                        onClick = { onSetGpsWaypoint(lm.x, lm.z, lm.nameBn) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0891B2)),
+                        modifier = Modifier.weight(1f).height(40.dp).testTag("set_gps_landmark_button"),
+                      ) {
+                        Text("GPS", style = MaterialTheme.typography.labelMedium)
+                      }
+                      Button(
+                        onClick = { if (zoneUnlocked) onTravelToLandmark(lm) else onSelectZone(lm.zone) },
+                        colors = ButtonDefaults.buttonColors(
+                          containerColor = if (zoneUnlocked) BanglaEmerald else Color(0xFF39463F),
+                        ),
+                        modifier = Modifier.weight(1.3f).height(40.dp).testTag("travel_landmark_button"),
+                      ) {
+                        Text(if (zoneUnlocked) "সরাসরি যান" else "আনলক", style = MaterialTheme.typography.labelMedium)
+                      }
+                    }
+                  } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      Icon(Icons.Default.MyLocation, contentDescription = null, tint = Color(0xFF22D3EE), modifier = Modifier.size(18.dp))
+                      Text(state.gpsWaypointLabel ?: "কাস্টম GPS পিন", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                    }
+                    if (state.gpsWaypointX != null && state.gpsWaypointZ != null) {
+                      val distM = kotlin.math.hypot((state.gpsWaypointX - state.playerX).toDouble(), (state.gpsWaypointZ - state.playerZ).toDouble()).toInt()
+                      Text("দূরত্ব: ${distM}m • ৩ডি জগতে নীল আলোর পিলার অনুসরণ করুন।", style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+                    } else {
+                      Text("যেকোনো শহর বা স্থানে ট্যাপ করে রুট ঠিক করুন।", style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+                    }
+                  }
+                }
+              }
+
+              Text("দ্রুত ভ্রমণ (বিখ্যাত স্থান)", style = MaterialTheme.typography.labelMedium, color = BanglaGold, fontWeight = FontWeight.Bold)
+              LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                items(BanglaWorldCatalog.landmarks) { lm ->
+                  val unlocked = state.unlockedZones.contains(lm.zone)
+                  val discovered = state.discoveredLandmarkIds.contains(lm.id)
+                  Surface(
+                    onClick = {
+                      selectedLandmark = lm
+                      onSetGpsWaypoint(lm.x, lm.z, lm.nameBn)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selectedLandmark?.id == lm.id) Color(0xFF243B31) else Color(0xFF17241E),
+                    border = androidx.compose.foundation.BorderStroke(
+                      1.dp,
+                      if (selectedLandmark?.id == lm.id) BanglaGold else HudBorder,
+                    ),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(lm.nameBn, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+                        Text(lm.zone.titleBn, style = MaterialTheme.typography.labelSmall, color = HudTextSecondary, maxLines = 1)
+                      }
+                      Text(
+                        text = when {
+                          !unlocked -> "🔒"
+                          discovered -> "★"
+                          else -> "📍"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                      )
+                    }
+                  }
                 }
               }
             }
-            Spacer(Modifier.width(8.dp))
-            Button(
-              onClick = { onSelectZone(zone) },
-              colors = ButtonDefaults.buttonColors(
-                containerColor = if (unlocked) BanglaEmerald else Color(0xFF39463F),
-              ),
-              modifier = Modifier.height(44.dp).testTag("zone_btn_${zone.name}"),
-            ) {
-              Text(if (unlocked) "যান" else "আনলক")
+          }
+        } else {
+          LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(WorldZone.entries) { zone ->
+              val unlocked = state.unlockedZones.contains(zone)
+              val isHere = state.currentZone == zone
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF1E2D26),
+                border = androidx.compose.foundation.BorderStroke(
+                  1.dp,
+                  if (isHere) BanglaEmerald else HudBorder,
+                ),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(14.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                      imageVector = if (unlocked) Icons.Default.Map else Icons.Default.Lock,
+                      contentDescription = zone.titleBn,
+                      tint = if (unlocked) BanglaEmerald else BanglaGold,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                      Text(zone.titleBn, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                      Text(zone.subtitleBn, style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+                      if (!unlocked) {
+                        Text(
+                          "আনলক শর্ত: ${zone.requiredMissions}টি মিশন অথবা ৳${zone.unlockTaka}",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = BanglaGold,
+                        )
+                      }
+                    }
+                  }
+                  Spacer(Modifier.width(8.dp))
+                  Button(
+                    onClick = { onSelectZone(zone) },
+                    colors = ButtonDefaults.buttonColors(
+                      containerColor = if (unlocked) BanglaEmerald else Color(0xFF39463F),
+                    ),
+                    modifier = Modifier.height(44.dp).testTag("zone_btn_${zone.name}"),
+                  ) {
+                    Text(if (unlocked) "যান" else "আনলক")
+                  }
+                }
+              }
             }
           }
         }

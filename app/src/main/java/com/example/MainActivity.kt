@@ -207,7 +207,10 @@ fun BanglaWorldScreen(
           verticalAlignment = Alignment.Top,
         ) {
           Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-            BangladeshMinimap(state = state)
+            BangladeshMinimap(
+              state = state,
+              onOpenFullMap = { viewModel.openModal(HudModal.MAP_ZONES) },
+            )
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
               // Taka, Speed & Landmark Card
@@ -249,6 +252,14 @@ fun BanglaWorldScreen(
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White,
                     )
+                    if (state.wantedStars > 0) {
+                      Text(
+                        text = "★".repeat(state.wantedStars),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BanglaCrimson,
+                        fontWeight = FontWeight.Bold,
+                      )
+                    }
                   }
                   Spacer(Modifier.height(4.dp))
                   // Stamina Bar
@@ -284,6 +295,28 @@ fun BanglaWorldScreen(
                 ) {
                   Text(
                     text = "📍 $lmName",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  )
+                }
+              }
+
+              // Active GPS Waypoint Banner
+              if (state.gpsWaypointX != null && state.gpsWaypointZ != null) {
+                val distM = kotlin.math.hypot(
+                  (state.gpsWaypointX - state.playerX).toDouble(),
+                  (state.gpsWaypointZ - state.playerZ).toDouble(),
+                ).toInt()
+                Surface(
+                  onClick = { viewModel.clearGpsWaypoint() },
+                  shape = RoundedCornerShape(10.dp),
+                  color = Color(0xCC0E7490),
+                  border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF22D3EE)),
+                ) {
+                  Text(
+                    text = "🧭 ${state.gpsWaypointLabel ?: "GPS"} • ${distM}m (✕)",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
@@ -439,6 +472,9 @@ fun BanglaWorldScreen(
       HudModal.MAP_ZONES -> MapAndZonesModal(
         state = state,
         onSelectZone = { viewModel.unlockOrTravelToZone(it) },
+        onSetGpsWaypoint = { x, z, label -> viewModel.setGpsWaypoint(x, z, label) },
+        onClearGpsWaypoint = { viewModel.clearGpsWaypoint() },
+        onTravelToLandmark = { viewModel.travelToLandmark(it) },
         onClose = { viewModel.openModal(HudModal.NONE) },
       )
       HudModal.REWARDS_PROFILE -> RewardsAndProfileModal(

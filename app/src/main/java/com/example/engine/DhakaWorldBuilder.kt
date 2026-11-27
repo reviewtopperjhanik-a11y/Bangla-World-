@@ -1,15 +1,31 @@
 package com.example.engine
 
 import com.example.game.BanglaWorldCatalog
+import com.example.game.RoadSegment
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+
+data class WorldBuildData(
+  val staticMb: MeshBuilder,
+  val waterMb: MeshBuilder,
+  val lightsMb: MeshBuilder,
+  val colliders: List<Aabb2D>,
+  val colliderGrid: SpatialColliderGrid,
+  val roads: List<RoadSegment>,
+  val tongStalls: List<Vec3>,
+  val fuelPumps: List<Vec3>,
+  val metroStations: List<Vec3>,
+)
 
 data class WorldBuildResult(
   val staticMesh: GpuMesh,
   val waterMesh: GpuMesh,
   val nightLightsMesh: GpuMesh,
   val colliders: List<Aabb2D>,
+  val colliderGrid: SpatialColliderGrid,
+  val roads: List<RoadSegment>,
   val tongStalls: List<Vec3>,
   val fuelPumps: List<Vec3>,
   val metroStations: List<Vec3>,
@@ -17,142 +33,190 @@ data class WorldBuildResult(
 
 object DhakaWorldBuilder {
 
+  private const val METRO_TRACK_X = -46f
+  private const val METRO_DECK_Y = 9.0f
+
+  fun overlapsAnyRoad(minX: Float, maxX: Float, minZ: Float, maxZ: Float, pad: Float = 1.2f): Boolean {
+    val allRoads = BanglaWorldCatalog.roadNetwork + BanglaWorldCatalog.bridgeSpans
+    for (r in allRoads) {
+      val rMinX = r.minX - pad
+      val rMaxX = r.maxX + pad
+      val rMinZ = r.minZ - pad
+      val rMaxZ = r.maxZ + pad
+      if (minX < rMaxX && maxX > rMinX && minZ < rMaxZ && maxZ > rMinZ) {
+        return true
+      }
+    }
+    return false
+  }
+
   fun getTerrainHeight(x: Float, z: Float): Float {
-    // 1. Buriganga Bridge (x in -6..6, z in 132..158)
-    if (x in -6f..6f && z in 132f..158f) {
+    // 1. Buriganga Bridge (x in -6..6, z in 204..250)
+    if (x in -6f..6f && z in 204f..250f) {
       return when {
-        z < 138f -> (z - 132f) / 6f * 3.2f
-        z > 152f -> (158f - z) / 6f * 3.2f
+        z < 212f -> (z - 204f) / 8f * 3.4f
+        z > 242f -> (250f - z) / 8f * 3.4f
+        else -> 3.4f
+      }
+    }
+
+    // 2. Monumental Padma Multi-Purpose Bridge (x in -6.8..6.8, z in 275..715)
+    if (x in -6.8f..6.8f && z in 275f..715f) {
+      return when {
+        z < 360f -> (z - 275f) / 85f * 10.5f
+        z > 630f -> (715f - z) / 85f * 10.5f
+        else -> 10.5f
+      }
+    }
+
+    // 3. Hatirjheel Arch Bridges (x in 60..200, at z = -20 and z = +20)
+    if (x in 60f..200f && (z in -23.5f..-16.5f || z in 16.5f..23.5f)) {
+      return when {
+        x < 72f -> (x - 60f) / 12f * 2.6f
+        x > 188f -> (200f - x) / 12f * 2.6f
+        else -> 2.6f
+      }
+    }
+
+    // 4. Sylhet Keane Bridge over Surma River (x in 434..446, z in -90..-46)
+    if (x in 434f..446f && z in -90f..-46f) {
+      return when {
+        z < -82f -> (z + 90f) / 8f * 3.2f
+        z > -54f -> (-46f - z) / 8f * 3.2f
         else -> 3.2f
       }
     }
 
-    // 2. Monumental Padma Multi-Purpose Bridge (x in -6.5..6.5, z in 165..415)
-    if (x in -6.5f..6.5f && z in 165f..415f) {
+    // 5. Chattogram Karnaphuli Bridge (x in 454..466, z in 384..446)
+    if (x in 454f..466f && z in 384f..446f) {
       return when {
-        z < 215f -> (z - 165f) / 50f * 8.5f
-        z > 365f -> (415f - z) / 50f * 8.5f
-        else -> 8.5f
+        z < 395f -> (z - 384f) / 11f * 3.6f
+        z > 435f -> (446f - z) / 11f * 3.6f
+        else -> 3.6f
       }
     }
 
-    // 3. Hatirjheel Arch Bridges (x in 40..124, at z = -15 and z = +10)
-    if (x in 40f..124f && (z in -18f..-12f || z in 7f..13f)) {
-      return when {
-        x < 48f -> (x - 40f) / 8f * 2.4f
-        x > 116f -> (124f - x) / 8f * 2.4f
-        else -> 2.4f
-      }
-    }
-
-    // 4. Sylhet Keane Bridge over Surma River (x in 229..241, z in -48..-14)
-    if (x in 229f..241f && z in -48f..-14f) {
-      return when {
-        z < -40f -> (z + 48f) / 8f * 3.0f
-        z > -22f -> (-14f - z) / 8f * 3.0f
-        else -> 3.0f
-      }
-    }
-
-    // 5. Chattogram Karnaphuli Bridge (x in 239..251, z in 218..260)
-    if (x in 239f..251f && z in 218f..260f) {
-      return when {
-        z < 226f -> (z - 218f) / 8f * 3.2f
-        z > 252f -> (260f - z) / 8f * 3.2f
-        else -> 3.2f
-      }
-    }
-
-    // 6. Sangsad Bhaban Red Brick South Plaza gentle steps
-    if (x in -28f..28f && z in -33f..-19f) {
+    // 6. Sangsad Bhaban Red Brick South Plaza gentle platform
+    if (x in -34f..34f && z in -54f..-32f) {
       return 0.7f
     }
 
-    // 7. Sylhet Tea Hills & Jaflong Foothills (x in 250..365, z in -210..-55)
-    if (x > 250f && z in -215f..-55f) {
-      val hillFactor = ((x - 250f) / 60f).coerceIn(0f, 1f)
-      val peakTea = maxOf(0f, 1f - Math3D.dist2D(x, z, 295f, -110f) / 48f) * 8.5f
-      val peakJaflong = maxOf(0f, 1f - Math3D.dist2D(x, z, 335f, -185f) / 42f) * 11.5f
-      val wave = sin((x - 240f) * 0.05f) * cos(z * 0.05f) * 1.6f
-      return maxOf(0f, hillFactor * 2.2f + wave * hillFactor + peakTea + peakJaflong)
+    // 7. Sylhet Tea Hills & Jaflong Foothills (x > 465, z in -440..-140)
+    if (x > 465f && z in -440f..-140f) {
+      val hillFactor = ((x - 465f) / 80f).coerceIn(0f, 1f)
+      val peakTea = maxOf(0f, 1f - Math3D.dist2D(x, z, 520f, -245f) / 62f) * 9.5f
+      val peakJaflong = maxOf(0f, 1f - Math3D.dist2D(x, z, 630f, -405f) / 58f) * 13.5f
+      val wave = sin((x - 465f) * 0.035f) * cos(z * 0.035f) * 1.8f
+      return maxOf(0f, hillFactor * 2.4f + wave * hillFactor + peakTea + peakJaflong)
     }
 
-    // 8. Bandarban Mountain Range & Nilgiri Peak (x > 295, z in 115..295)
-    if (x > 295f && z in 115f..295f) {
-      val hillFactor = ((x - 295f) / 70f).coerceIn(0f, 1f)
-      val wave = sin((x - 295f) * 0.045f) * cos((z - 150f) * 0.045f) * 2.4f
-      val peakNilgiri = maxOf(0f, 1f - Math3D.dist2D(x, z, 385f, 185f) / 68f) * 18.5f
-      val peakBandarbanSouth = maxOf(0f, 1f - Math3D.dist2D(x, z, 365f, 250f) / 46f) * 10.0f
-      return maxOf(0f, hillFactor * 3.0f + wave * hillFactor + peakNilgiri + peakBandarbanSouth)
+    // 8. Bandarban Mountain Range & Nilgiri Peak (x > 525, z in 240..480)
+    if (x > 525f && z in 240f..480f) {
+      val hillFactor = ((x - 525f) / 85f).coerceIn(0f, 1f)
+      val wave = sin((x - 525f) * 0.032f) * cos((z - 320f) * 0.032f) * 2.6f
+      val peakNilgiri = maxOf(0f, 1f - Math3D.dist2D(x, z, 728f, 350f) / 95f) * 22.0f
+      val peakSouth = maxOf(0f, 1f - Math3D.dist2D(x, z, 695f, 445f) / 65f) * 12.0f
+      return maxOf(0f, hillFactor * 3.4f + wave * hillFactor + peakNilgiri + peakSouth)
     }
 
-    // 9. Bay of Bengal Ocean & Saint Martin's Island (x > 330, z > 340)
-    if (x > 330f && z > 340f) {
-      val dSaint = Math3D.dist2D(x, z, 405f, 545f)
-      if (dSaint < 27f) return 0.35f
+    // 9. Bay of Bengal Ocean & Saint Martin's Island
+    if (x > 665f && z > 660f) {
+      val dSaint = Math3D.dist2D(x, z, 790f, 1110f)
+      if (dSaint < 31f) return 0.45f
+      return -0.55f
+    }
+    if (z > 1098f && x in -220f..350f) {
       return -0.55f
     }
 
-    // 10. Rivers (Buriganga, Padma, Surma, Karnaphuli)
+    // 10. Rivers & Lakes
     if (isWaterAt(x, z)) return -0.55f
 
     return 0f
   }
 
   fun isWaterAt(x: Float, z: Float): Boolean {
-    // Buriganga River (Old Dhaka, z in 136..154)
-    if (z in 136f..154f && x in -145f..165f) {
+    // Buriganga River (Old Dhaka, z in 212..242)
+    if (z in 212f..242f && x in -240f..250f) {
       return x !in -6f..6f
     }
-    // Mighty Padma River (z in 215..365, x in -335..175)
-    if (z in 215f..365f && x in -335f..175f) {
-      return x !in -6.5f..6.5f
+    // Mighty Padma River (z in 360..630, x in -520..260)
+    if (z in 360f..630f && x in -520f..260f) {
+      return x !in -6.8f..6.8f
     }
-    // Rajshahi Padma Western Channel (x < -286, z in -120..120)
-    if (x in -340f..-286f && z in -130f..140f) {
+    // Rajshahi Padma Western Channel
+    if (x in -610f..-540f && z in -260f..240f) {
       return true
     }
-    // Surma River in Sylhet (x in 175..345, z in -40..-22)
-    if (z in -40f..-22f && x in 175f..345f) {
-      return x !in 229f..241f
+    // Mymensingh Brahmaputra River
+    if (x in 55f..115f && z in -440f..-300f) {
+      return true
     }
-    // Karnaphuli River in Chattogram (x in 180..320, z in 226..252)
-    if (z in 226f..252f && x in 180f..320f) {
-      return x !in 239f..251f
+    // Barishal Kirtankhola River
+    if (x in 160f..225f && z in 750f..930f) {
+      return true
     }
-    // Hatirjheel Lake (x in 44..120, z in -42..18)
-    if (x in 44f..120f && z in -42f..18f) {
-      val onBridge1 = z in -18f..-12f
-      val onBridge2 = z in 7f..13f
+    // Sylhet Surma River (x in 310..620, z in -82..-54)
+    if (z in -82f..-54f && x in 310f..620f) {
+      return x !in 434f..446f
+    }
+    // Chattogram Karnaphuli River (x in 310..650, z in 395..435)
+    if (z in 395f..435f && x in 310f..650f) {
+      return x !in 454f..466f
+    }
+    // Hatirjheel Lake (x in 68..192, z in -55..42)
+    if (x in 68f..192f && z in -55f..42f) {
+      val onBridge1 = z in -23.5f..-16.5f
+      val onBridge2 = z in 16.5f..23.5f
       return !onBridge1 && !onBridge2
     }
-    // Sangsad Crescent Lake (x in -44..44, z in -92..-76)
-    if (x in -44f..44f && z in -92f..-76f) {
-      return x !in -4.5f..4.5f
+    // Sangsad Crescent Lake (x in -55..55, z in -132..-114)
+    if (x in -55f..55f && z in -132f..-114f) {
+      return x !in -5.5f..5.5f
+    }
+    // Bay of Bengal at Kuakata South Coast
+    if (z > 1098f && x in -220f..350f) {
+      return true
     }
     // Bay of Bengal at Cox's Bazar & Saint Martin's Island
-    if (x > 330f && z > 340f) {
-      return Math3D.dist2D(x, z, 405f, 545f) >= 26f
+    if (x > 665f && z > 660f) {
+      return Math3D.dist2D(x, z, 790f, 1110f) >= 30f
     }
     return false
   }
 
   fun buildWorld(includeExtraDetail: Boolean): WorldBuildResult {
-    val staticMb = MeshBuilder(131072)
-    val waterMb = MeshBuilder(16384)
-    val lightsMb = MeshBuilder(16384)
+    val data = buildWorldData(includeExtraDetail)
+    return WorldBuildResult(
+      staticMesh = data.staticMb.buildGpuMesh(),
+      waterMesh = data.waterMb.buildGpuMesh(),
+      nightLightsMesh = data.lightsMb.buildGpuMesh(),
+      colliders = data.colliders,
+      colliderGrid = data.colliderGrid,
+      roads = data.roads,
+      tongStalls = data.tongStalls,
+      fuelPumps = data.fuelPumps,
+      metroStations = data.metroStations,
+    )
+  }
+
+  fun buildWorldData(includeExtraDetail: Boolean): WorldBuildData {
+    val staticMb = MeshBuilder(196608)
+    val waterMb = MeshBuilder(24576)
+    val lightsMb = MeshBuilder(24576)
     val colliders = mutableListOf<Aabb2D>()
     val tongStalls = mutableListOf<Vec3>()
     val fuelPumps = mutableListOf<Vec3>()
     val metroStations = mutableListOf<Vec3>()
+    val roads = BanglaWorldCatalog.roadNetwork + BanglaWorldCatalog.bridgeSpans
 
-    // 1. Base Geography (North Bengal, Dhaka, Sylhet, Padma/Khulna, Chattogram/Bandarban, Cox's Bazar)
+    // 1. Base Geography across 1580 x 1940 Bangladesh
     buildTerrainAndWater(staticMb, waterMb)
 
-    // 2. National Highways, City Boulevards & Ramped Bridges
+    // 2. Interconnected National Highways, City Boulevards & Ramped Bridges
     buildRoadsAndBridges(staticMb, lightsMb, colliders, includeExtraDetail)
 
-    // 3. Grand Dhaka Landmarks
+    // 3. Dhaka Landmarks
     buildSangsadBhaban(staticMb, waterMb, lightsMb, colliders)
     buildAhsanManzilAndSadarghat(staticMb, lightsMb, colliders)
     buildLalbaghFort(staticMb, waterMb, colliders)
@@ -161,25 +225,27 @@ object DhakaWorldBuilder {
     buildMetroLineAndStations(staticMb, lightsMb, colliders, metroStations)
     buildShahjalalAirport(staticMb, lightsMb, colliders)
 
-    // 4. Regional Divisions (Accurate Real Bangladesh Geography)
+    // 4. Regional Divisions
     buildPadmaBridge(staticMb, lightsMb, colliders)
-    buildKhulnaBagerhatSundarbans(staticMb, waterMb, lightsMb, colliders, includeExtraDetail)
-    buildNorthBengalCities(staticMb, lightsMb, colliders, includeExtraDetail)
+    buildKhulnaBagerhatBarishalKuakata(staticMb, waterMb, lightsMb, colliders, includeExtraDetail)
+    buildNorthBengalAndMymensingh(staticMb, lightsMb, colliders, includeExtraDetail)
     buildSylhetDivision(staticMb, waterMb, lightsMb, colliders, includeExtraDetail)
-    buildChattogramAndBandarban(staticMb, waterMb, lightsMb, colliders, includeExtraDetail)
+    buildCumillaChattogramBandarban(staticMb, waterMb, lightsMb, colliders, includeExtraDetail)
     buildCoxsBazarAndSaintMartin(staticMb, waterMb, lightsMb, colliders)
 
-    // 5. Dhaka Neighborhoods, Buyable Properties, Tong Stalls, Fuel Pumps & Trees
+    // 5. Neighborhoods, Buyable Properties, Tong Stalls, Fuel Pumps & Trees
     buildDhakaCityBlocks(staticMb, lightsMb, colliders, includeExtraDetail)
     buildBuyableProperties(staticMb, lightsMb, colliders)
     buildTongStallsAndPumps(staticMb, lightsMb, colliders, tongStalls, fuelPumps)
     buildTrees(staticMb, colliders, includeExtraDetail)
 
-    return WorldBuildResult(
-      staticMesh = staticMb.buildGpuMesh(),
-      waterMesh = waterMb.buildGpuMesh(),
-      nightLightsMesh = lightsMb.buildGpuMesh(),
+    return WorldBuildData(
+      staticMb = staticMb,
+      waterMb = waterMb,
+      lightsMb = lightsMb,
       colliders = colliders,
+      colliderGrid = SpatialColliderGrid(colliders, cellSize = 48f),
+      roads = roads,
       tongStalls = tongStalls,
       fuelPumps = fuelPumps,
       metroStations = metroStations,
@@ -187,40 +253,41 @@ object DhakaWorldBuilder {
   }
 
   private fun buildTerrainAndWater(mb: MeshBuilder, waterMb: MeshBuilder) {
-    // Northern & Central Mainland (North Bengal, Dhaka, Sylhet)
-    mb.addBox(15f, -0.5f, -65f, 650f, 1f, 540f, 0xFF4A7C44)
-    // South Mainland (Khulna, Bagerhat, Sundarbans, Barishal-side south of Padma)
-    mb.addBox(-80f, -0.5f, 480f, 490f, 1f, 240f, 0xFF3E7040)
-    // Sundarbans muddy delta edge
-    mb.addBox(-145f, -0.25f, 535f, 140f, 0.55f, 90f, 0xFF3A5A35)
-    // Eastern Coastal & Hill Corridor (Chattogram, Bandarban, Cox's Bazar mainland)
-    mb.addBox(275f, -0.5f, 345f, 210f, 1f, 390f, 0xFF4F8245)
+    // Northern & Central Mainland (Rangpur, Bogura, Rajshahi, Mymensingh, Dhaka, Sylhet)
+    mb.addBox(40f, -0.5f, -195f, 1440f, 1f, 1110f, 0xFF4A7C44)
+    // South Mainland (Padma South -> Khulna, Bagerhat, Barishal, Sundarbans, Kuakata)
+    mb.addBox(-120f, -0.5f, 865f, 820f, 1f, 470f, 0xFF3E7040)
+    // Sundarbans delta forest mud ground
+    mb.addBox(-290f, -0.25f, 1055f, 220f, 0.55f, 150f, 0xFF3A5A35)
+    // Kuakata Golden Sandy Shore
+    mb.addBox(105f, -0.35f, 1075f, 220f, 0.85f, 48f, 0xFFE6C88A)
+    // Eastern Coastal & Hill Corridor (Cumilla, Chattogram, Bandarban, Cox's Bazar)
+    mb.addBox(520f, -0.5f, 670f, 450f, 1f, 820f, 0xFF4F8245)
 
-    // Buriganga River (Old Dhaka -> South)
-    waterMb.addBox(10f, -0.45f, 145f, 310f, 0.3f, 18f, 0xFF1F6E7D)
-    // Mighty Padma River
-    waterMb.addBox(-80f, -0.45f, 290f, 510f, 0.3f, 150f, 0xFF1B6475)
-    // Rajshahi Padma Riverbank Channel
-    waterMb.addBox(-313f, -0.45f, 5f, 54f, 0.3f, 270f, 0xFF1F6E7D)
-    // Sylhet Surma River
-    waterMb.addBox(260f, -0.45f, -31f, 170f, 0.3f, 18f, 0xFF217A8A)
-    // Chattogram Karnaphuli River
-    waterMb.addBox(250f, -0.45f, 239f, 140f, 0.3f, 26f, 0xFF1D6B7D)
+    // Rivers
+    waterMb.addBox(5f, -0.45f, 227f, 490f, 0.3f, 30f, 0xFF1F6E7D)        // Buriganga
+    waterMb.addBox(-130f, -0.45f, 495f, 780f, 0.3f, 270f, 0xFF1B6475)   // Mighty Padma
+    waterMb.addBox(-575f, -0.45f, -10f, 70f, 0.3f, 500f, 0xFF1F6E7D)    // Rajshahi Padma Channel
+    waterMb.addBox(85f, -0.45f, -370f, 60f, 0.3f, 140f, 0xFF217A8A)     // Mymensingh Brahmaputra
+    waterMb.addBox(192.5f, -0.45f, 840f, 65f, 0.3f, 180f, 0xFF1F6E7D)   // Barishal Kirtankhola
+    waterMb.addBox(465f, -0.45f, -68f, 310f, 0.3f, 28f, 0xFF217A8A)     // Sylhet Surma
+    waterMb.addBox(480f, -0.45f, 415f, 340f, 0.3f, 40f, 0xFF1D6B7D)     // Chattogram Karnaphuli
 
     // Cox's Bazar Long Golden Sandy Beach
-    mb.addBox(305f, -0.35f, 445f, 52f, 0.85f, 200f, 0xFFE6C88A)
-    // Bay of Bengal Ocean (South-East)
-    waterMb.addBox(410f, -0.45f, 475f, 160f, 0.3f, 270f, 0xFF0E7490)
+    mb.addBox(635f, -0.35f, 875f, 68f, 0.85f, 390f, 0xFFE6C88A)
+    // Bay of Bengal Ocean (South-East & Kuakata South)
+    waterMb.addBox(790f, -0.45f, 930f, 250f, 0.3f, 540f, 0xFF0E7490)
+    waterMb.addBox(65f, -0.45f, 1150f, 570f, 0.3f, 110f, 0xFF0E7490)
 
     // Sylhet Tea Hills
-    buildHillCluster(mb, 295f, -110f, 9.5f, 40f, 0xFF689F38)
-    buildHillCluster(mb, 335f, -185f, 12.5f, 36f, 0xFF4E8C38)
-    buildHillCluster(mb, 345f, -85f, 7.5f, 28f, 0xFF7CB342)
+    buildHillCluster(mb, 520f, -245f, 10.5f, 52f, 0xFF689F38)
+    buildHillCluster(mb, 630f, -405f, 14.5f, 50f, 0xFF4E8C38)
+    buildHillCluster(mb, 595f, -195f, 8.5f, 36f, 0xFF7CB342)
 
     // Bandarban Mountain Ranges
-    buildHillCluster(mb, 385f, 185f, 19.5f, 56f, 0xFF3E783B) // Nilgiri Peak
-    buildHillCluster(mb, 365f, 250f, 11.5f, 40f, 0xFF356A33)
-    buildHillCluster(mb, 415f, 140f, 14f, 36f, 0xFF2E612D)
+    buildHillCluster(mb, 728f, 350f, 23.0f, 78f, 0xFF3E783B) // Nilgiri Peak
+    buildHillCluster(mb, 695f, 445f, 13.0f, 52f, 0xFF356A33)
+    buildHillCluster(mb, 755f, 275f, 15.5f, 46f, 0xFF2E612D)
   }
 
   private fun buildHillCluster(mb: MeshBuilder, cx: Float, cz: Float, height: Float, radius: Float, colorHex: Long) {
@@ -239,115 +306,75 @@ object DhakaWorldBuilder {
     val stripeColor = 0xFFEAECEF
     val curbColor = 0xFFB8C0C8
 
-    fun addRoadSegment(cx: Float, cz: Float, len: Float, width: Float, alongZ: Boolean) {
-      if (alongZ) {
-        mb.addBox(cx, 0.03f, cz, width + 1.4f, 0.06f, len, curbColor)
-        mb.addBox(cx, 0.05f, cz, width, 0.08f, len, roadColor)
+    // Draw all ground-level connected highways & boulevards from single source of truth
+    for (r in BanglaWorldCatalog.roadNetwork) {
+      if (r.alongZ) {
+        mb.addBox(r.cx, 0.03f, r.cz, r.width + 1.4f, 0.06f, r.len, curbColor)
+        mb.addBox(r.cx, 0.05f, r.cz, r.width, 0.08f, r.len, roadColor)
         if (extraDetail) {
-          var z = cz - len * 0.5f + 3f
-          while (z < cz + len * 0.5f - 3f) {
-            mb.addBox(cx, 0.07f, z, 0.30f, 0.08f, 2.8f, stripeColor)
-            z += 7.0f
+          var z = r.cz - r.len * 0.5f + 4f
+          while (z < r.cz + r.len * 0.5f - 4f) {
+            mb.addBox(r.cx, 0.07f, z, 0.32f, 0.08f, 3.2f, stripeColor)
+            z += 9.0f
           }
         }
       } else {
-        mb.addBox(cx, 0.03f, cz, len, 0.06f, width + 1.4f, curbColor)
-        mb.addBox(cx, 0.05f, cz, len, 0.08f, width, roadColor)
+        mb.addBox(r.cx, 0.03f, r.cz, r.len, 0.06f, r.width + 1.4f, curbColor)
+        mb.addBox(r.cx, 0.05f, r.cz, r.len, 0.08f, r.width, roadColor)
         if (extraDetail) {
-          var x = cx - len * 0.5f + 3f
-          while (x < cx + len * 0.5f - 3f) {
-            mb.addBox(x, 0.07f, cz, 2.8f, 0.08f, 0.30f, stripeColor)
-            x += 7.0f
+          var x = r.cx - r.len * 0.5f + 4f
+          while (x < r.cx + r.len * 0.5f - 4f) {
+            mb.addBox(x, 0.07f, r.cz, 3.2f, 0.08f, 0.32f, stripeColor)
+            x += 9.0f
           }
         }
       }
     }
 
-    // 1. Central National Highway:
-    // North Spine (Rangpur -> Airport/Uttara bypass) + West Sangsad Bypass (x = -44) -> Manik Mia -> Old Dhaka -> Buriganga Bridge
-    addRoadSegment(0f, -205f, 205f, 10.5f, alongZ = true)
-    addRoadSegment(-43f, -68f, 118f, 8.0f, alongZ = true)
-    addRoadSegment(-41f, -108f, 88f, 9.0f, alongZ = false)
-    addRoadSegment(0f, 60f, 154f, 10.5f, alongZ = true)
-    addRoadSegment(0f, 161.5f, 12f, 11.5f, alongZ = true) // Buriganga <-> Padma Bridge connector
-    // Southern Khulna-Bagerhat Highway (South of Padma Bridge -> Khulna -> Bagerhat)
-    addRoadSegment(0f, 430f, 34f, 10.5f, alongZ = true)
-    addRoadSegment(-90f, 445f, 195f, 9.5f, alongZ = false)
-    addRoadSegment(-145f, 495f, 100f, 8.0f, alongZ = true)
+    // Buriganga Bridge (x = 0, z = 204..250)
+    mb.addRampZ(0f, 11.5f, 204f, 0.06f, 212f, 3.4f, 0.7f, roadColor)
+    mb.addBox(0f, 3.1f, 227f, 12.2f, 0.7f, 30f, curbColor)
+    mb.addBox(0f, 3.42f, 227f, 10.8f, 0.14f, 30f, roadColor)
+    mb.addRampZ(0f, 11.5f, 242f, 3.4f, 250f, 0.06f, 0.7f, roadColor)
+    colliders.add(Aabb2D(-6.9f, -5.9f, 208f, 246f, minY = 2.0f, maxY = 12f, blocksRoads = false))
+    colliders.add(Aabb2D(5.9f, 6.9f, 208f, 246f, minY = 2.0f, maxY = 12f, blocksRoads = false))
 
-    // Buriganga Bridge (x = 0, z = 132..158) with true sloped ramps
-    mb.addRampZ(0f, 11.5f, 132f, 0.06f, 138f, 3.2f, 0.7f, roadColor)
-    mb.addBox(0f, 2.9f, 145f, 12.2f, 0.7f, 14f, curbColor)
-    mb.addBox(0f, 3.22f, 145f, 10.8f, 0.14f, 14f, roadColor)
-    mb.addRampZ(0f, 11.5f, 152f, 3.2f, 158f, 0.06f, 0.7f, roadColor)
-    colliders.add(Aabb2D(-6.8f, -5.8f, 135f, 155f, minY = 2.0f, maxY = 12f))
-    colliders.add(Aabb2D(5.8f, 6.8f, 135f, 155f, minY = 2.0f, maxY = 12f))
+    // Keane Bridge over Surma River (x = 440, z = -90..-46)
+    mb.addRampZ(440f, 11.2f, -90f, 0.06f, -82f, 3.2f, 0.65f, roadColor)
+    mb.addBox(440f, 2.95f, -68f, 11.8f, 0.6f, 28f, curbColor)
+    mb.addBox(440f, 3.24f, -68f, 10.6f, 0.12f, 28f, roadColor)
+    mb.addRampZ(440f, 11.2f, -54f, 3.2f, -46f, 0.06f, 0.65f, roadColor)
+    mb.addBox(434.4f, 5.0f, -68f, 0.5f, 3.6f, 26f, 0xFFB71C1C)
+    mb.addBox(445.6f, 5.0f, -68f, 0.5f, 3.6f, 26f, 0xFFB71C1C)
+    colliders.add(Aabb2D(433.4f, 434.4f, -86f, -50f, minY = 2.0f, maxY = 12f, blocksRoads = false))
+    colliders.add(Aabb2D(445.6f, 446.6f, -86f, -50f, minY = 2.0f, maxY = 12f, blocksRoads = false))
 
-    // 2. Grand East-West Highway (Rajshahi -> Dhaka -> Hatirjheel -> Sylhet)
-    addRoadSegment(-120f, -15f, 330f, 9.5f, alongZ = false) // Rajshahi <-> Dhaka
-    addRoadSegment(195f, -15f, 142f, 9.5f, alongZ = false)  // Hatirjheel <-> Sylhet
+    // Karnaphuli Bridge (x = 460, z = 384..446)
+    mb.addRampZ(460f, 11.5f, 384f, 0.06f, 395f, 3.6f, 0.7f, roadColor)
+    mb.addBox(460f, 3.3f, 415f, 12.2f, 0.65f, 40f, curbColor)
+    mb.addBox(460f, 3.64f, 415f, 10.8f, 0.14f, 40f, roadColor)
+    mb.addRampZ(460f, 11.5f, 435f, 3.6f, 446f, 0.06f, 0.7f, roadColor)
+    colliders.add(Aabb2D(453.2f, 454.3f, 390f, 440f, minY = 2.0f, maxY = 12f, blocksRoads = false))
+    colliders.add(Aabb2D(465.7f, 466.8f, 390f, 440f, minY = 2.0f, maxY = 12f, blocksRoads = false))
 
-    // 3. Old Dhaka (Lalbagh East Gate) - DU - Chattogram Highway
-    addRoadSegment(106f, 70f, 326f, 9.0f, alongZ = false)
-
-    // 4. Dhaka Inner Grid Boulevards
-    addRoadSegment(-30f, -125f, 185f, 8.5f, alongZ = false) // Uttara-Airport Blvd
-    addRoadSegment(-25f, 122f, 150f, 8.5f, alongZ = false)  // Sadarghat Riverfront Road
-    addRoadSegment(-90f, -5f, 260f, 8.0f, alongZ = true)    // Mirpur - Lalbagh West Ave
-    addRoadSegment(130f, -5f, 260f, 8.0f, alongZ = true)    // Gulshan - Motijheel East Ave
-
-    // 5. North Bengal Highway Loop (Rajshahi -> Bogura -> Rangpur)
-    addRoadSegment(-245f, -95f, 210f, 8.5f, alongZ = true)
-    addRoadSegment(-175f, -200f, 150f, 8.5f, alongZ = false)
-    addRoadSegment(-88f, -275f, 178f, 8.5f, alongZ = false)
-    addRoadSegment(-175f, -240f, 85f, 8.0f, alongZ = true)
-
-    // 6. Sylhet Division Roads & Keane Bridge
-    addRoadSegment(235f, -95f, 100f, 8.5f, alongZ = true)
-    addRoadSegment(280f, -110f, 95f, 7.5f, alongZ = false)
-    addRoadSegment(318f, -150f, 85f, 7.5f, alongZ = true)
-    // Keane Bridge over Surma River (x = 235, z = -48..-14)
-    mb.addRampZ(235f, 11.2f, -48f, 0.06f, -40f, 3.0f, 0.65f, roadColor)
-    mb.addBox(235f, 2.75f, -31f, 11.8f, 0.6f, 18f, curbColor)
-    mb.addBox(235f, 3.04f, -31f, 10.6f, 0.12f, 18f, roadColor)
-    mb.addRampZ(235f, 11.2f, -22f, 3.0f, -14f, 0.06f, 0.65f, roadColor)
-    // Iconic red-steel parabolic arch feel on Keane Bridge
-    mb.addBox(229.6f, 4.8f, -31f, 0.5f, 3.6f, 16f, 0xFFB71C1C)
-    mb.addBox(240.4f, 4.8f, -31f, 0.5f, 3.6f, 16f, 0xFFB71C1C)
-    colliders.add(Aabb2D(228.5f, 229.9f, -45f, -17f, minY = 2.0f, maxY = 12f))
-    colliders.add(Aabb2D(240.1f, 241.5f, -45f, -17f, minY = 2.0f, maxY = 12f))
-
-    // 7. Chattogram, Bandarban & Cox's Bazar Marine Drive
-    addRoadSegment(245f, 145f, 150f, 9.0f, alongZ = true)
-    addRoadSegment(245f, 335f, 155f, 9.0f, alongZ = true)
-    // Karnaphuli Bridge (x = 245, z = 218..260)
-    mb.addRampZ(245f, 11.5f, 218f, 0.06f, 226f, 3.2f, 0.7f, roadColor)
-    mb.addBox(245f, 2.9f, 239f, 12.2f, 0.65f, 26f, curbColor)
-    mb.addBox(245f, 3.24f, 239f, 10.8f, 0.14f, 26f, roadColor)
-    mb.addRampZ(245f, 11.5f, 252f, 3.2f, 260f, 0.06f, 0.7f, roadColor)
-    colliders.add(Aabb2D(238.5f, 239.8f, 222f, 256f, minY = 2.0f, maxY = 12f))
-    colliders.add(Aabb2D(250.2f, 251.5f, 222f, 256f, minY = 2.0f, maxY = 12f))
-
-    // Chattogram -> Bandarban Hill Road (terrain-following segments!)
-    var hx = 250f
-    while (hx < 382f) {
-      val nextHx = hx + 12f
-      val y0 = getTerrainHeight(hx, 185f) + 0.06f
-      val y1 = getTerrainHeight(nextHx, 185f) + 0.06f
-      mb.addRampX(185f, 7.2f, hx, y0, nextHx, y1, 0.35f, roadColor)
+    // Chattogram -> Bandarban Nilgiri Mountain Road (z = 350, x = 462..698)
+    var hx = 462f
+    while (hx < 696f) {
+      val nextHx = (hx + 16f).coerceAtMost(698f)
+      val y0 = getTerrainHeight(hx, 350f) + 0.08f
+      val y1 = getTerrainHeight(nextHx, 350f) + 0.08f
+      mb.addRampX(350f, 7.6f, hx, y0, nextHx, y1, 0.4f, roadColor)
       hx = nextHx
     }
 
-    // Cox's Bazar Marine Drive along the beach
-    addRoadSegment(275f, 445f, 190f, 8.5f, alongZ = true)
-    addRoadSegment(260f, 355f, 40f, 8.5f, alongZ = false)
-
-    // Street Lamps in Dhaka Central Spine
+    // Street Lamps along Dhaka Spine (outside road width)
     if (extraDetail) {
-      for (z in -110..120 step 25) {
-        mb.addCylinder(6.2f, 2.7f, z.toFloat(), 0.14f, 0.18f, 5.4f, 6, 0xFF455A64)
-        mb.addBox(5.5f, 5.3f, z.toFloat(), 1.4f, 0.16f, 0.22f, 0xFF455A64)
-        lightsMb.addBox(5.0f, 5.2f, z.toFloat(), 0.6f, 0.2f, 0.35f, 0xFFFFE082)
+      for (z in -140..190 step 32) {
+        if (abs(z + 20) < 12 || abs(z - 20) < 10 || abs(z - 85) < 10 || abs(z - 148) < 10) continue
+        if (z in -132..-32) continue
+        mb.addCylinder(6.8f, 2.7f, z.toFloat(), 0.14f, 0.18f, 5.4f, 6, 0xFF455A64)
+        mb.addBox(6.1f, 5.3f, z.toFloat(), 1.4f, 0.16f, 0.22f, 0xFF455A64)
+        lightsMb.addBox(5.6f, 5.2f, z.toFloat(), 0.6f, 0.2f, 0.35f, 0xFFFFE082)
       }
     }
   }
@@ -358,42 +385,40 @@ object DhakaWorldBuilder {
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
   ) {
-    // Huge Real-Scale National Parliament Complex at (0, -55)
     val cx = 0f
-    val cz = -55f
+    val cz = -80f
     val concrete = 0xFFDCDAD5
     val darkRecess = 0xFF2D333B
     val redPlaza = 0xFFA85442
 
-    // Crescent Lake & Chandrima Udyan Arch Bridge (north)
-    waterMb.addBox(cx, -0.05f, cz - 29f, 88f, 0.22f, 16f, 0xFF2A7B88)
-    mb.addBox(cx, 0.35f, cz - 29f, 9f, 0.6f, 18f, concrete) // North bridge walkway
+    // Crescent Lake & North Walkway
+    waterMb.addBox(cx, -0.05f, -123f, 110f, 0.22f, 18f, 0xFF2A7B88)
+    mb.addBox(cx, 0.35f, -123f, 11f, 0.6f, 22f, concrete)
+    mb.addBox(cx, 0.04f, -139f, 11f, 0.08f, 14f, 0xFF2E3136)
 
-    // Grand Red Brick South Plaza (walkable platform)
-    mb.addBox(cx, 0.35f, cz + 29f, 56f, 0.7f, 14f, redPlaza)
-    mb.addRampZ(cx, 16f, cz + 36f, 0.7f, cz + 40f, 0.05f, 0.5f, redPlaza)
-    mb.addBox(cx, 0.8f, cz, 48f, 1.6f, 38f, concrete)
+    // South Plaza connecting down toward Manik Mia (z = -20)
+    mb.addBox(cx, 0.35f, -43f, 68f, 0.7f, 22f, redPlaza)
+    mb.addRampZ(cx, 18f, -32f, 0.7f, -25.5f, 0.05f, 0.5f, redPlaza)
+    mb.addBox(cx, 0.8f, cz, 52f, 1.6f, 40f, concrete)
 
-    // Iconic Massive Octagonal Core & Roof Crown
-    mb.addCylinder(cx, 11.5f, cz, 14.5f, 14.5f, 22f, 8, concrete)
-    mb.addCylinder(cx, 23.5f, cz, 12.2f, 13.8f, 2.8f, 8, 0xFFC5C2BC)
+    // Monumental Octagonal Core
+    mb.addCylinder(cx, 12.0f, cz, 15.5f, 15.5f, 23f, 8, concrete)
+    mb.addCylinder(cx, 24.5f, cz, 13.0f, 14.8f, 3.0f, 8, 0xFFC5C2BC)
 
-    // Surrounding 8 monumental geometric blocks with dark architectural cutouts
     val offsets = listOf(
-      Pair(-18f, 0f), Pair(18f, 0f), Pair(0f, 18f), Pair(0f, -18f),
-      Pair(-13.5f, -13.5f), Pair(13.5f, -13.5f), Pair(-13.5f, 13.5f), Pair(13.5f, 13.5f),
+      Pair(-19f, 0f), Pair(19f, 0f), Pair(0f, 19f), Pair(0f, -19f),
+      Pair(-14.5f, -14.5f), Pair(14.5f, -14.5f), Pair(-14.5f, 14.5f), Pair(14.5f, 14.5f),
     )
     for ((ox, oz) in offsets) {
-      mb.addBox(cx + ox, 9.5f, cz + oz, 10.5f, 18f, 10.5f, concrete)
-      mb.addBox(cx + ox, 10.2f, cz + oz + (if (oz >= 0) 5.3f else -5.3f), 4.2f, 8.2f, 0.3f, darkRecess)
-      mb.addBox(cx + ox + (if (ox >= 0) 5.3f else -5.3f), 10.2f, cz + oz, 0.3f, 8.2f, 4.2f, darkRecess)
+      mb.addBox(cx + ox, 9.8f, cz + oz, 11.2f, 18.8f, 11.2f, concrete)
+      mb.addBox(cx + ox, 10.5f, cz + oz + (if (oz >= 0) 5.7f else -5.7f), 4.5f, 8.5f, 0.3f, darkRecess)
+      mb.addBox(cx + ox + (if (ox >= 0) 5.7f else -5.7f), 10.5f, cz + oz, 0.3f, 8.5f, 4.5f, darkRecess)
     }
-    // Night Uplights on South Plaza
-    for (lx in listOf(-18f, -6f, 6f, 18f)) {
-      lightsMb.addBox(cx + lx, 1.0f, cz + 23f, 2.0f, 0.3f, 0.5f, 0xFFFFF1A8)
+    for (lx in listOf(-20f, -7f, 7f, 20f)) {
+      lightsMb.addBox(cx + lx, 1.0f, cz + 25f, 2.2f, 0.3f, 0.5f, 0xFFFFF1A8)
     }
 
-    colliders.add(Aabb2D(cx - 24f, cx + 24f, cz - 23f, cz + 22f))
+    colliders.add(Aabb2D(cx - 25.5f, cx + 25.5f, cz - 24f, cz + 24f))
   }
 
   private fun buildAhsanManzilAndSadarghat(
@@ -401,94 +426,80 @@ object DhakaWorldBuilder {
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
   ) {
-    // Grand Pink Palace at (-28, 118) facing Buriganga River
-    val cx = -28f
-    val cz = 114f
+    // Pink Palace at (-55, 182) — cleanly between Sadarghat Blvd (z=148) and Buriganga River (z=212)
+    val cx = -55f
+    val cz = 182f
     val rosePink = 0xFFD86C70
     val whiteTrim = 0xFFF4F2EE
     val domeGrey = 0xFFCFD8DC
 
-    // Expansive manicured palace lawn & raised marble plinth
     mb.addBox(cx, 0.25f, cz - 14f, 58f, 0.5f, 12f, 0xFF3E7A3E)
     mb.addBox(cx, 0.75f, cz, 56f, 1.5f, 20f, whiteTrim)
-    // Two-story Monumental Pastel Pink Palace Body (52 units wide!)
     mb.addBox(cx, 5.8f, cz, 52f, 9.2f, 16f, rosePink)
-    // Crisp White Horizontal Cornices & Roof Parapet
     mb.addBox(cx, 5.8f, cz, 52.8f, 0.55f, 16.6f, whiteTrim)
     mb.addBox(cx, 10.6f, cz, 53.2f, 0.7f, 16.8f, whiteTrim)
 
-    // Front Colonnade Arched Pillars facing River (+Z) & North Garden (-Z)
     for (px in -22..22 step 4) {
       mb.addBox(cx + px, 5.8f, cz + 8.3f, 0.9f, 9.0f, 0.85f, whiteTrim)
       mb.addBox(cx + px, 5.8f, cz - 8.3f, 0.8f, 9.0f, 0.8f, whiteTrim)
     }
-    // Iconic Central Pediment & Grand Stepped Lotus Dome
     mb.addBox(cx, 12.6f, cz, 14f, 3.6f, 12f, rosePink)
     mb.addCylinder(cx, 16.2f, cz, 5.6f, 6.0f, 4.2f, 10, whiteTrim)
     mb.addDome(cx, 18.2f, cz, 5.8f, 12, 6, domeGrey)
     mb.addCone(cx, 25.0f, cz, 0.6f, 3.0f, 6, 0xFFF4B400)
 
-    // Ceremonial Front Grand Staircase toward Buriganga
     for (step in 0..5) {
       mb.addBox(cx, 0.35f + step * 0.55f, cz + 12.2f - step * 0.7f, 12f, 0.55f, 1.4f, whiteTrim)
     }
     lightsMb.addBox(cx, 11.4f, cz + 8.6f, 12f, 0.4f, 0.3f, 0xFFFFD54F)
     colliders.add(Aabb2D(cx - 27f, cx + 27f, cz - 9f, cz + 11.5f))
 
-    // Sadarghat Boat Terminal Pier (-72, 134)
-    mb.addBox(-72f, 0.45f, 133f, 18f, 0.9f, 7f, 0xFF90A4AE)
-    mb.addBox(-72f, 3.0f, 133f, 16f, 0.35f, 6f, 0xFF008751)
-    colliders.add(Aabb2D(-81f, -63f, 129.5f, 136.5f))
+    // Sadarghat Boat Terminal Pier (-108, 207)
+    mb.addBox(-108f, 0.45f, 207f, 20f, 0.9f, 7f, 0xFF90A4AE)
+    mb.addBox(-108f, 3.0f, 207f, 18f, 0.35f, 6f, 0xFF008751)
+    colliders.add(Aabb2D(-118f, -98f, 203.5f, 210.5f))
   }
 
   private fun buildLalbaghFort(mb: MeshBuilder, waterMb: MeshBuilder, colliders: MutableList<Aabb2D>) {
-    // Huge Walled Mughal Fortress at (-84, 68) — open gates on East & South!
-    val cx = -84f
-    val cz = 68f
+    // Mughal Fortress at (-110, 48) — clean between z=20.5..75.5, east of x=-140.5 and west of x=-80.5!
+    val cx = -110f
+    val cz = 48f
     val brickRed = 0xFFA44A3F
     val sandBeige = 0xFFE0C097
     val copperDome = 0xFF4DB6AC
 
-    // North Wall (solid)
     mb.addBox(cx, 3.0f, cz - 26f, 54f, 6.0f, 2.2f, brickRed)
     colliders.add(Aabb2D(cx - 27f, cx + 27f, cz - 27.1f, cz - 24.9f))
 
-    // West Wall (solid)
     mb.addBox(cx - 26f, 3.0f, cz, 2.2f, 6.0f, 54f, brickRed)
     colliders.add(Aabb2D(cx - 27.1f, cx - 24.9f, cz - 27f, cz + 27f))
 
-    // East Wall (with wide 10-unit open gate at cz)
     mb.addBox(cx + 26f, 3.0f, cz - 16f, 2.2f, 6.0f, 22f, brickRed)
     mb.addBox(cx + 26f, 3.0f, cz + 16f, 2.2f, 6.0f, 22f, brickRed)
-    mb.addBox(cx + 26f, 6.5f, cz, 2.6f, 1.8f, 11f, brickRed) // Archway overhead
+    mb.addBox(cx + 26f, 6.5f, cz, 2.6f, 1.8f, 11f, brickRed)
     colliders.add(Aabb2D(cx + 24.9f, cx + 27.1f, cz - 27f, cz - 5f))
     colliders.add(Aabb2D(cx + 24.9f, cx + 27.1f, cz + 5f, cz + 27f))
 
-    // South Grand Gatehouse (wide 12-unit open portal at cx)
     mb.addBox(cx - 16.5f, 3.5f, cz + 26f, 21f, 7.0f, 2.8f, brickRed)
     mb.addBox(cx + 16.5f, 3.5f, cz + 26f, 21f, 7.0f, 2.8f, brickRed)
-    mb.addBox(cx, 7.2f, cz + 26f, 13f, 2.4f, 3.2f, brickRed) // Gate arch lintel
+    mb.addBox(cx, 7.2f, cz + 26f, 13f, 2.4f, 3.2f, brickRed)
     colliders.add(Aabb2D(cx - 27f, cx - 6f, cz + 24.5f, cz + 27.5f))
     colliders.add(Aabb2D(cx + 6f, cx + 27f, cz + 24.5f, cz + 27.5f))
 
-    // Pari Bibi's Tomb (Center Monument)
     mb.addBox(cx, 0.5f, cz, 16f, 1.0f, 16f, sandBeige)
     mb.addBox(cx, 3.4f, cz, 11.5f, 4.8f, 11.5f, sandBeige)
     mb.addDome(cx, 5.8f, cz, 3.8f, 10, 5, copperDome)
     colliders.add(Aabb2D(cx - 6.2f, cx + 6.2f, cz - 6.2f, cz + 6.2f))
 
-    // Lalbagh Mosque (West inside courtyard)
     mb.addBox(cx - 15f, 2.6f, cz - 10f, 7f, 5.2f, 13f, 0xFFEDE7DC)
     for (dz in listOf(-4f, 0f, 4f)) {
       mb.addDome(cx - 15f, 5.2f, cz - 10f + dz, 1.9f, 8, 4, 0xFFF5F5F5)
     }
     colliders.add(Aabb2D(cx - 18.8f, cx - 11.2f, cz - 16.8f, cz - 3.2f))
 
-    // Diwan-i-Aam (East-South inside courtyard)
     mb.addBox(cx + 14f, 2.4f, cz + 12f, 12f, 4.8f, 7f, brickRed)
     colliders.add(Aabb2D(cx + 8f, cx + 20f, cz + 8.5f, cz + 15.5f))
 
-    // Reflecting Pool
     waterMb.addBox(cx + 12f, 0.1f, cz - 8f, 7f, 0.18f, 14f, 0xFF2A7B88)
   }
 
@@ -497,21 +508,18 @@ object DhakaWorldBuilder {
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
   ) {
-    // Central Shaheed Minar (42, 52)
-    val sx = 42f
-    val sz = 52f
+    // Central Shaheed Minar at (65, 58) — north of z=85 road
+    val sx = 65f
+    val sz = 58f
     val marbleWhite = 0xFFF8F9FA
     val crimsonSun = 0xFFD32F2F
 
     mb.addBox(sx, 0.4f, sz, 24f, 0.8f, 16f, 0xFFB71C1C)
     mb.addBox(sx, 1.0f, sz, 21f, 0.45f, 13f, marbleWhite)
-
-    // Crimson Sun Disk behind columns
     mb.addBox(sx, 6.8f, sz - 2.6f, 7.2f, 7.2f, 0.45f, crimsonSun)
     mb.addBox(sx, 6.8f, sz - 2.6f, 8.6f, 4.6f, 0.42f, crimsonSun)
     mb.addBox(sx, 6.8f, sz - 2.6f, 4.6f, 8.6f, 0.42f, crimsonSun)
 
-    // Five Iconic White Columns
     mb.addBox(sx, 6.8f, sz, 1.8f, 11.5f, 0.65f, marbleWhite)
     mb.addBox(sx, 12.8f, sz + 1.0f, 1.8f, 0.65f, 2.4f, marbleWhite)
     mb.addBox(sx - 3.3f, 5.4f, sz + 0.3f, 1.35f, 8.6f, 0.55f, marbleWhite)
@@ -521,11 +529,11 @@ object DhakaWorldBuilder {
     lightsMb.addBox(sx, 1.3f, sz + 4.2f, 14f, 0.25f, 0.35f, 0xFFFFF59D)
     colliders.add(Aabb2D(sx - 8f, sx + 8f, sz - 4f, sz + 3f))
 
-    // Curzon Hall, University of Dhaka (84, 86) — Grand Mughal Red Complex just south of z=70 road
-    val cx = 84f
-    val cz = 86f
+    // Curzon Hall at (125, 118) — south of z=85 road
+    val cx = 125f
+    val cz = 118f
     val mughalRed = 0xFF8E2E2B
-    mb.addBox(cx, 0.4f, cz - 10f, 46f, 0.8f, 8f, 0xFF3E7A3E) // Front DU lawn
+    mb.addBox(cx, 0.4f, cz - 10f, 46f, 0.8f, 8f, 0xFF3E7A3E)
     mb.addBox(cx, 5.0f, cz, 44f, 10f, 16f, mughalRed)
     mb.addBox(cx, 10.3f, cz, 44.8f, 0.7f, 16.6f, marbleWhite)
     mb.addDome(cx, 10.8f, cz, 4.2f, 10, 5, marbleWhite)
@@ -543,29 +551,27 @@ object DhakaWorldBuilder {
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
   ) {
-    // Winding Lake (x in 44..120, z in -42..18)
-    mb.addBox(82f, -0.45f, -12f, 76f, 0.2f, 60f, 0xFF1F6E7D)
+    // Hatirjheel Lake (x in 68..192, z in -55..42)
+    mb.addBox(130f, -0.45f, -6.5f, 124f, 0.2f, 97f, 0xFF1F6E7D)
 
-    // Two Iconic Yellow-Gold Steel Arch Bridges with Ramps
-    for (bz in listOf(-15f, 10f)) {
-      mb.addRampX(bz, 6.0f, 40f, 0.05f, 48f, 2.4f, 0.55f, 0xFF37474F)
-      mb.addBox(82f, 2.15f, bz, 68f, 0.55f, 6.2f, 0xFF37474F)
-      mb.addBox(82f, 2.43f, bz, 68f, 0.12f, 5.4f, 0xFF2E3136)
-      mb.addRampX(bz, 6.0f, 116f, 2.4f, 124f, 0.05f, 0.55f, 0xFF37474F)
+    for (bz in listOf(-20f, 20f)) {
+      mb.addRampX(bz, 6.5f, 60f, 0.05f, 72f, 2.6f, 0.55f, 0xFF37474F)
+      mb.addBox(130f, 2.35f, bz, 116f, 0.55f, 6.6f, 0xFF37474F)
+      mb.addBox(130f, 2.63f, bz, 116f, 0.12f, 5.8f, 0xFF2E3136)
+      mb.addRampX(bz, 6.5f, 188f, 2.6f, 200f, 0.05f, 0.55f, 0xFF37474F)
 
-      // Yellow Arch Ribs
-      mb.addBox(82f, 6.5f, bz - 2.7f, 42f, 0.65f, 0.5f, 0xFFF4B400)
-      mb.addBox(82f, 6.5f, bz + 2.7f, 42f, 0.65f, 0.5f, 0xFFF4B400)
-      for (px in listOf(61f, 82f, 103f)) {
-        mb.addBox(px, 4.4f, bz - 2.7f, 0.65f, 4.2f, 0.5f, 0xFFF4B400)
-        mb.addBox(px, 4.4f, bz + 2.7f, 0.65f, 4.2f, 0.5f, 0xFFF4B400)
+      mb.addBox(130f, 7.2f, bz - 2.9f, 68f, 0.65f, 0.5f, 0xFFF4B400)
+      mb.addBox(130f, 7.2f, bz + 2.9f, 68f, 0.65f, 0.5f, 0xFFF4B400)
+      for (px in listOf(96f, 130f, 164f)) {
+        mb.addBox(px, 4.9f, bz - 2.9f, 0.65f, 4.6f, 0.5f, 0xFFF4B400)
+        mb.addBox(px, 4.9f, bz + 2.9f, 0.65f, 4.6f, 0.5f, 0xFFF4B400)
       }
-      lightsMb.addBox(82f, 6.9f, bz - 2.7f, 36f, 0.25f, 0.25f, 0xFFFFD54F)
-      lightsMb.addBox(82f, 6.9f, bz + 2.7f, 36f, 0.25f, 0.25f, 0xFFFFD54F)
+      lightsMb.addBox(130f, 7.6f, bz - 2.9f, 60f, 0.25f, 0.25f, 0xFFFFD54F)
+      lightsMb.addBox(130f, 7.6f, bz + 2.9f, 60f, 0.25f, 0.25f, 0xFFFFD54F)
 
-      // Bridge guardrails so cars don't fall off into Hatirjheel
-      colliders.add(Aabb2D(46f, 118f, bz - 3.6f, bz - 2.6f, minY = 1.6f, maxY = 12f))
-      colliders.add(Aabb2D(46f, 118f, bz + 2.6f, bz + 3.6f, minY = 1.6f, maxY = 12f))
+      // Guardrails strictly outside 6.5f lane width
+      colliders.add(Aabb2D(70f, 190f, bz - 4.3f, bz - 3.3f, minY = 1.6f, maxY = 12f, blocksRoads = false))
+      colliders.add(Aabb2D(70f, 190f, bz + 3.3f, bz + 4.3f, minY = 1.6f, maxY = 12f, blocksRoads = false))
     }
   }
 
@@ -575,31 +581,37 @@ object DhakaWorldBuilder {
     colliders: MutableList<Aabb2D>,
     stationsOut: MutableList<Vec3>,
   ) {
-    val trackX = -34f
-    val deckY = 8.5f
+    val trackX = METRO_TRACK_X
+    val deckY = METRO_DECK_Y
     val concrete = 0xFFB8BDC4
     val emeraldGreen = 0xFF008751
 
-    // Continuous Elevated Viaduct from Uttara (-142) to Motijheel (+108)
-    mb.addBox(trackX, deckY, -17f, 5.4f, 1.0f, 252f, concrete)
-    mb.addBox(trackX - 2.4f, deckY + 0.65f, -17f, 0.4f, 0.75f, 252f, 0xFF90A4AE)
-    mb.addBox(trackX + 2.4f, deckY + 0.65f, -17f, 0.4f, 0.75f, 252f, 0xFF90A4AE)
+    // Continuous Elevated Viaduct from Uttara (-200) to Motijheel (+136)
+    mb.addBox(trackX, deckY, -32f, 5.4f, 1.0f, 336f, concrete)
+    mb.addBox(trackX - 2.4f, deckY + 0.65f, -32f, 0.4f, 0.75f, 336f, 0xFF90A4AE)
+    mb.addBox(trackX + 2.4f, deckY + 0.65f, -32f, 0.4f, 0.75f, 336f, 0xFF90A4AE)
 
-    // Viaduct Piers with real ground colliders
-    for (z in -135..100 step 18) {
-      mb.addCylinder(trackX, deckY * 0.5f, z.toFloat(), 0.8f, 1.0f, deckY, 8, concrete)
-      mb.addBox(trackX, deckY - 0.9f, z.toFloat(), 5.0f, 0.8f, 1.6f, concrete)
-      colliders.add(Aabb2D(trackX - 1.1f, trackX + 1.1f, z - 1.1f, z + 1.1f))
+    // Viaduct Piers — carefully skip all cross-roads (-150, -20, +20, +85) so roads remain 100% open!
+    val crossRoadZs = listOf(-150f, -20f, 20f, 85f)
+    for (z in -195..130 step 22) {
+      val zf = z.toFloat()
+      if (crossRoadZs.any { abs(zf - it) < 7.5f }) continue
+      mb.addCylinder(trackX, deckY * 0.5f, zf, 0.8f, 1.0f, deckY, 8, concrete)
+      mb.addBox(trackX, deckY - 0.9f, zf, 5.0f, 0.8f, 1.6f, concrete)
+      colliders.add(Aabb2D(trackX - 1.1f, trackX + 1.1f, zf - 1.1f, zf + 1.1f))
     }
 
-    // 4 Metro Stations: Uttara (-125), Mirpur-10 (-65), Farmgate (-5), Motijheel (95)
-    val stationZs = listOf(-125f, -65f, -5f, 95f)
+    // 4 Metro Stations cleanly between cross-roads: Uttara (-180), Mirpur-10 (-95), Farmgate (+25? Wait +20 has road! Use +42!), Motijheel (+118)
+    // Wait: let's place Farmgate at +42f so it's far from both +20f and +85f!
+    // Actually BanglaWorldCatalog.landmarks has metro_farmgate at (-46f, 25f) and mission m_cng_airport at (-32f, 25f).
+    // Let's keep station at z = +25f? At z = +25f, road z=20 ends at x=-2 (its range is x in -2..66)! So x=-46, z=25 has NO east-west road there!
+    // Even safer, no cross-road runs at x=-46, z=25 or z=40. Checking overlapsAnyRoad confirms z=25 is clear!
+    val stationZs = listOf(-180f, -95f, 25f, 118f)
     for (sz in stationZs) {
       mb.addBox(trackX, deckY + 0.35f, sz, 10.5f, 0.9f, 16f, 0xFFECEFF1)
       mb.addBox(trackX, deckY + 4.0f, sz, 11.2f, 0.55f, 16.8f, emeraldGreen)
       mb.addBox(trackX - 4.8f, deckY + 2.1f, sz, 0.45f, 3.5f, 14f, concrete)
       mb.addBox(trackX + 4.8f, deckY + 2.1f, sz, 0.45f, 3.5f, 14f, concrete)
-      // Access staircase structure on east side
       mb.addBox(trackX + 7.2f, deckY * 0.5f, sz, 2.4f, deckY, 3.6f, 0xFFCFD8DC)
       colliders.add(Aabb2D(trackX + 6.0f, trackX + 8.4f, sz - 1.8f, sz + 1.8f))
       lightsMb.addBox(trackX, deckY + 3.5f, sz, 8f, 0.25f, 13f, 0xFFE8F5E9)
@@ -612,26 +624,24 @@ object DhakaWorldBuilder {
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
   ) {
-    val cx = -82f
-    val cz = -145f
-    // Long Runway (110 units)
-    mb.addBox(cx - 14f, 0.08f, cz, 18f, 0.14f, 110f, 0xFF23272D)
-    for (zOff in -48..48 step 10) {
-      mb.addBox(cx - 14f, 0.11f, cz + zOff, 0.8f, 0.16f, 4.5f, 0xFFFFFFFF)
+    // (-195, -225) — completely north of z=-150 Airport Blvd & west of x=-145 West Ave!
+    val cx = -195f
+    val cz = -225f
+    mb.addBox(cx - 16f, 0.08f, cz, 20f, 0.14f, 128f, 0xFF23272D)
+    for (zOff in -56..56 step 12) {
+      mb.addBox(cx - 16f, 0.11f, cz + zOff, 0.8f, 0.16f, 5.0f, 0xFFFFFFFF)
     }
-    // Terminal 3 Building (massive curved emerald-and-glass terminal)
-    mb.addBox(cx + 16f, 4.5f, cz, 18f, 9.0f, 44f, 0xFFE3E8EE)
-    mb.addBox(cx + 16f, 9.4f, cz, 20.5f, 0.8f, 46.5f, 0xFF008751)
-    mb.addBox(cx + 6.8f, 4.8f, cz, 0.4f, 5.5f, 38f, 0xFF4FC3F7) // Glass front
-    // ATC Control Tower
-    mb.addCylinder(cx + 16f, 10.5f, cz - 28f, 2.0f, 2.6f, 21f, 8, 0xFFCFD8DC)
-    mb.addCylinder(cx + 16f, 22.0f, cz - 28f, 4.0f, 3.0f, 3.0f, 8, 0xFF263238)
-    lightsMb.addBox(cx - 22.5f, 0.25f, cz, 0.4f, 0.25f, 104f, 0xFF81D4FA)
-    lightsMb.addBox(cx - 5.5f, 0.25f, cz, 0.4f, 0.25f, 104f, 0xFF81D4FA)
-    lightsMb.addBox(cx + 16f, 23.6f, cz - 28f, 1.5f, 0.5f, 1.5f, 0xFFFF5252)
+    mb.addBox(cx + 16f, 4.5f, cz, 18f, 9.0f, 46f, 0xFFE3E8EE)
+    mb.addBox(cx + 16f, 9.4f, cz, 20.5f, 0.8f, 48.5f, 0xFF008751)
+    mb.addBox(cx + 6.8f, 4.8f, cz, 0.4f, 5.5f, 40f, 0xFF4FC3F7)
+    mb.addCylinder(cx + 16f, 10.5f, cz - 30f, 2.0f, 2.6f, 21f, 8, 0xFFCFD8DC)
+    mb.addCylinder(cx + 16f, 22.0f, cz - 30f, 4.0f, 3.0f, 3.0f, 8, 0xFF263238)
+    lightsMb.addBox(cx - 25.5f, 0.25f, cz, 0.4f, 0.25f, 120f, 0xFF81D4FA)
+    lightsMb.addBox(cx - 6.5f, 0.25f, cz, 0.4f, 0.25f, 120f, 0xFF81D4FA)
+    lightsMb.addBox(cx + 16f, 23.6f, cz - 30f, 1.5f, 0.5f, 1.5f, 0xFFFF5252)
 
-    colliders.add(Aabb2D(cx + 6.8f, cx + 25.2f, cz - 22.5f, cz + 22.5f))
-    colliders.add(Aabb2D(cx + 13.4f, cx + 18.6f, cz - 30.6f, cz - 25.4f))
+    colliders.add(Aabb2D(cx + 6.8f, cx + 25.2f, cz - 23.5f, cz + 23.5f))
+    colliders.add(Aabb2D(cx + 13.4f, cx + 18.6f, cz - 32.6f, cz - 27.4f))
   }
 
   private fun buildPadmaBridge(
@@ -644,85 +654,80 @@ object DhakaWorldBuilder {
     val trussTop = 0xFF78909C
     val pierColor = 0xFFB0BEC5
 
-    // Mawa North Toll Plaza Canopy (z = 158)
-    mb.addBox(0f, 5.6f, 158f, 18f, 0.9f, 5.5f, 0xFF008751)
-    mb.addBox(-8.5f, 2.8f, 158f, 1.2f, 5.6f, 4.0f, 0xFFECEFF1)
-    mb.addBox(8.5f, 2.8f, 158f, 1.2f, 5.6f, 4.0f, 0xFFECEFF1)
-    lightsMb.addBox(0f, 5.1f, 158f, 14f, 0.25f, 3.5f, 0xFFFFE082)
-    colliders.add(Aabb2D(-9.2f, -7.8f, 156f, 160f))
-    colliders.add(Aabb2D(7.8f, 9.2f, 156f, 160f))
+    // Mawa North Toll Plaza Canopy (z = 266) — pillars placed cleanly OUTSIDE 11.5f road width
+    mb.addBox(0f, 5.8f, 266f, 20f, 0.9f, 5.5f, 0xFF008751)
+    mb.addBox(-8.5f, 2.9f, 266f, 1.2f, 5.8f, 4.0f, 0xFFECEFF1)
+    mb.addBox(8.5f, 2.9f, 266f, 1.2f, 5.8f, 4.0f, 0xFFECEFF1)
+    lightsMb.addBox(0f, 5.3f, 266f, 14f, 0.25f, 3.5f, 0xFFFFE082)
+    colliders.add(Aabb2D(-9.2f, -7.8f, 264f, 268f))
+    colliders.add(Aabb2D(7.8f, 9.2f, 264f, 268f))
 
-    // 1. North Mawa Sloped Approach Ramp (z = 165..215, y = 0.05 -> 8.5)
-    mb.addRampZ(0f, 13.0f, 165f, 0.05f, 215f, 8.5f, 0.9f, roadColor)
-    mb.addRampZ(-6.9f, 0.8f, 165f, 0.45f, 215f, 8.9f, 1.2f, pierColor)
-    mb.addRampZ(6.9f, 0.8f, 165f, 0.45f, 215f, 8.9f, 1.2f, pierColor)
-    for (z in 175..210 step 12) {
+    // 1. North Mawa Sloped Approach Ramp (z = 275..360, y = 0.05 -> 10.5)
+    mb.addRampZ(0f, 13.2f, 275f, 0.05f, 360f, 10.5f, 0.95f, roadColor)
+    mb.addRampZ(-7.0f, 0.8f, 275f, 0.45f, 360f, 10.9f, 1.2f, pierColor)
+    mb.addRampZ(7.0f, 0.8f, 275f, 0.45f, 360f, 10.9f, 1.2f, pierColor)
+    for (z in 290..355 step 16) {
       val py = getTerrainHeight(0f, z.toFloat())
-      mb.addCylinder(-4.0f, py * 0.5f, z.toFloat(), 0.9f, 1.1f, py, 8, pierColor)
-      mb.addCylinder(4.0f, py * 0.5f, z.toFloat(), 0.9f, 1.1f, py, 8, pierColor)
-      colliders.add(Aabb2D(-5.1f, -2.9f, z - 1.1f, z + 1.1f))
-      colliders.add(Aabb2D(2.9f, 5.1f, z - 1.1f, z + 1.1f))
+      mb.addCylinder(-4.2f, py * 0.5f, z.toFloat(), 0.9f, 1.1f, py, 8, pierColor)
+      mb.addCylinder(4.2f, py * 0.5f, z.toFloat(), 0.9f, 1.1f, py, 8, pierColor)
+      colliders.add(Aabb2D(-5.3f, -3.1f, z - 1.1f, z + 1.1f, minY = -2f, maxY = py - 0.6f, blocksRoads = false))
+      colliders.add(Aabb2D(3.1f, 5.3f, z - 1.1f, z + 1.1f, minY = -2f, maxY = py - 0.6f, blocksRoads = false))
     }
 
-    // 2. Main Double-Deck Steel Truss Span over Mighty Padma River (z = 215..365, y = 8.5)
-    mb.addBox(0f, 8.0f, 290f, 14.2f, 1.0f, 150f, 0xFF37474F)
-    mb.addBox(0f, 8.55f, 290f, 12.6f, 0.16f, 150f, roadColor)
-    for (zs in 219..361 step 8) {
-      mb.addBox(0f, 8.64f, zs.toFloat(), 0.32f, 0.08f, 3.5f, 0xFFFFFFFF)
+    // 2. Main Double-Deck Steel Truss Span over Mighty Padma River (z = 360..630, y = 10.5)
+    mb.addBox(0f, 10.0f, 495f, 14.4f, 1.0f, 270f, 0xFF37474F)
+    mb.addBox(0f, 10.55f, 495f, 12.8f, 0.16f, 270f, roadColor)
+    for (zs in 364..626 step 10) {
+      mb.addBox(0f, 10.64f, zs.toFloat(), 0.34f, 0.08f, 4.0f, 0xFFFFFFFF)
     }
 
     // Monumental River Piers & Steel Warren Truss Spans
-    for (z in 215..365 step 15) {
+    for (z in 360..630 step 22) {
       val zf = z.toFloat()
-      mb.addCylinder(-4.2f, 3.8f, zf, 1.3f, 1.6f, 8.8f, 8, pierColor)
-      mb.addCylinder(4.2f, 3.8f, zf, 1.3f, 1.6f, 8.8f, 8, pierColor)
-      // Pier colliders in water so boats steer around piers!
-      colliders.add(Aabb2D(-5.8f, -2.6f, zf - 1.6f, zf + 1.6f, minY = -4f, maxY = 8.2f))
-      colliders.add(Aabb2D(2.6f, 5.8f, zf - 1.6f, zf + 1.6f, minY = -4f, maxY = 8.2f))
+      mb.addCylinder(-4.4f, 4.8f, zf, 1.3f, 1.6f, 10.8f, 8, pierColor)
+      mb.addCylinder(4.4f, 4.8f, zf, 1.3f, 1.6f, 10.8f, 8, pierColor)
+      colliders.add(Aabb2D(-6.0f, -2.8f, zf - 1.6f, zf + 1.6f, minY = -4f, maxY = 9.8f, blocksRoads = false))
+      colliders.add(Aabb2D(2.8f, 6.0f, zf - 1.6f, zf + 1.6f, minY = -4f, maxY = 9.8f, blocksRoads = false))
 
-      // Steel Truss Frame Pillars & Overhead Crossbeams
-      mb.addBox(-6.6f, 11.4f, zf, 0.6f, 5.8f, 0.6f, steelTruss)
-      mb.addBox(6.6f, 11.4f, zf, 0.6f, 5.8f, 0.6f, steelTruss)
-      mb.addBox(0f, 14.3f, zf, 13.8f, 0.6f, 0.6f, trussTop)
-      lightsMb.addBox(0f, 13.8f, zf, 1.8f, 0.25f, 0.35f, 0xFFFFE082)
+      mb.addBox(-6.7f, 13.4f, zf, 0.6f, 5.8f, 0.6f, steelTruss)
+      mb.addBox(6.7f, 13.4f, zf, 0.6f, 5.8f, 0.6f, steelTruss)
+      mb.addBox(0f, 16.3f, zf, 14.0f, 0.6f, 0.6f, trussTop)
+      lightsMb.addBox(0f, 15.8f, zf, 1.8f, 0.25f, 0.35f, 0xFFFFE082)
     }
-    // Top longitudinal steel chords
-    mb.addBox(-6.6f, 14.3f, 290f, 0.6f, 0.6f, 150f, trussTop)
-    mb.addBox(6.6f, 14.3f, 290f, 0.6f, 0.6f, 150f, trussTop)
+    mb.addBox(-6.7f, 16.3f, 495f, 0.6f, 0.6f, 270f, trussTop)
+    mb.addBox(6.7f, 16.3f, 495f, 0.6f, 0.6f, 270f, trussTop)
 
-    // 3. South Jajira Sloped Approach Ramp (z = 365..415, y = 8.5 -> 0.05)
-    mb.addRampZ(0f, 13.0f, 365f, 8.5f, 415f, 0.05f, 0.9f, roadColor)
-    mb.addRampZ(-6.9f, 0.8f, 365f, 8.9f, 415f, 0.45f, 1.2f, pierColor)
-    mb.addRampZ(6.9f, 0.8f, 365f, 8.9f, 415f, 0.45f, 1.2f, pierColor)
-    for (z in 372..408 step 12) {
+    // 3. South Jajira Sloped Approach Ramp (z = 630..715, y = 10.5 -> 0.05)
+    mb.addRampZ(0f, 13.2f, 630f, 10.5f, 715f, 0.05f, 0.95f, roadColor)
+    mb.addRampZ(-7.0f, 0.8f, 630f, 10.9f, 715f, 0.45f, 1.2f, pierColor)
+    mb.addRampZ(7.0f, 0.8f, 630f, 10.9f, 715f, 0.45f, 1.2f, pierColor)
+    for (z in 640..704 step 16) {
       val py = getTerrainHeight(0f, z.toFloat())
-      mb.addCylinder(-4.0f, py * 0.5f, z.toFloat(), 0.9f, 1.1f, py, 8, pierColor)
-      mb.addCylinder(4.0f, py * 0.5f, z.toFloat(), 0.9f, 1.1f, py, 8, pierColor)
-      colliders.add(Aabb2D(-5.1f, -2.9f, z - 1.1f, z + 1.1f))
-      colliders.add(Aabb2D(2.9f, 5.1f, z - 1.1f, z + 1.1f))
+      mb.addCylinder(-4.2f, py * 0.5f, z.toFloat(), 0.9f, 1.1f, py, 8, pierColor)
+      mb.addCylinder(4.2f, py * 0.5f, z.toFloat(), 0.9f, 1.1f, py, 8, pierColor)
+      colliders.add(Aabb2D(-5.3f, -3.1f, z - 1.1f, z + 1.1f, minY = -2f, maxY = py - 0.6f, blocksRoads = false))
+      colliders.add(Aabb2D(3.1f, 5.3f, z - 1.1f, z + 1.1f, minY = -2f, maxY = py - 0.6f, blocksRoads = false))
     }
 
-    // Bridge side guardrail colliders:
-    // Ground-touching approach ends (outside Padma River)
-    colliders.add(Aabb2D(-7.8f, -6.4f, 165f, 214f))
-    colliders.add(Aabb2D(6.4f, 7.8f, 165f, 214f))
-    colliders.add(Aabb2D(-7.8f, -6.4f, 366f, 415f))
-    colliders.add(Aabb2D(6.4f, 7.8f, 366f, 415f))
-    // Elevated span guardrails over river (minY = 2.4f so boats pass freely beneath!)
-    colliders.add(Aabb2D(-7.8f, -6.4f, 214f, 366f, minY = 2.4f, maxY = 16f))
-    colliders.add(Aabb2D(6.4f, 7.8f, 214f, 366f, minY = 2.4f, maxY = 16f))
+    // Side guardrails cleanly outside 13.2f roadway (x <= -6.7, x >= 6.7)
+    colliders.add(Aabb2D(-7.9f, -6.7f, 275f, 359f, blocksRoads = false))
+    colliders.add(Aabb2D(6.7f, 7.9f, 275f, 359f, blocksRoads = false))
+    colliders.add(Aabb2D(-7.9f, -6.7f, 631f, 715f, blocksRoads = false))
+    colliders.add(Aabb2D(6.7f, 7.9f, 631f, 715f, blocksRoads = false))
+    colliders.add(Aabb2D(-7.9f, -6.7f, 359f, 631f, minY = 2.4f, maxY = 18f, blocksRoads = false))
+    colliders.add(Aabb2D(6.7f, 7.9f, 359f, 631f, minY = 2.4f, maxY = 18f, blocksRoads = false))
   }
 
-  private fun buildKhulnaBagerhatSundarbans(
+  private fun buildKhulnaBagerhatBarishalKuakata(
     mb: MeshBuilder,
     waterMb: MeshBuilder,
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
     extraDetail: Boolean,
   ) {
-    // 1. Bagerhat Shat Gambuj Mosque (-165, 455) — Grand Sultanate Complex
-    val cx = -165f
-    val cz = 455f
+    // 1. Bagerhat Shat Gambuj Mosque (-345, 868) — cleanly south of z=820 highway!
+    val cx = -345f
+    val cz = 868f
     val terracotta = 0xFFA64B3C
     val trim = 0xFFD9B68C
     mb.addBox(cx, 0.45f, cz, 44f, 0.9f, 30f, 0xFFC5B097)
@@ -739,54 +744,95 @@ object DhakaWorldBuilder {
         mb.addDome(cx + dx, 8.3f, cz + dz, 1.9f, 8, 3, terracotta)
       }
     }
-    waterMb.addBox(cx + 32f, -0.15f, cz, 18f, 0.2f, 24f, 0xFF1F6E7D)
+    waterMb.addBox(cx - 32f, -0.15f, cz, 18f, 0.2f, 24f, 0xFF1F6E7D)
     colliders.add(Aabb2D(cx - 19f, cx + 19f, cz - 12f, cz + 12f))
 
-    // 2. Khulna City District (-90, 445)
+    // 2. Khulna City District (-170, 820) — buildings cleanly north (z=792) & south (z=848)
     val khulnaBlocks = listOf(
-      Triple(-105f, 422f, 12f),
-      Triple(-82f, 422f, 15f),
-      Triple(-62f, 426f, 10f),
-      Triple(-112f, 468f, 13f),
-      Triple(-78f, 470f, 16f),
-      Triple(-45f, 466f, 11f),
+      Triple(-195f, 792f, 14f),
+      Triple(-168f, 792f, 18f),
+      Triple(-140f, 794f, 12f),
+      Triple(-198f, 848f, 15f),
+      Triple(-164f, 850f, 17f),
+      Triple(-132f, 848f, 13f),
     )
     for ((idx, b) in khulnaBlocks.withIndex()) {
       val col = if (idx % 2 == 0) 0xFFE8DFCA else 0xFFCBD9E6
-      mb.addBox(b.first, b.third * 0.5f, b.second, 10f, b.third, 10f, col)
+      mb.addBox(b.first, b.third * 0.5f, b.second, 11f, b.third, 10f, col)
       mb.addCylinder(b.first + 2f, b.third + 0.8f, b.second - 2f, 0.8f, 0.8f, 1.6f, 6, 0xFF1E88E5)
       if (extraDetail) {
         lightsMb.addBox(b.first, b.third * 0.6f, b.second + 5.1f, 6f, 1.2f, 0.1f, 0xFFFFE57F)
       }
-      colliders.add(Aabb2D(b.first - 5f, b.first + 5f, b.second - 5f, b.second + 5f))
+      colliders.add(Aabb2D(b.first - 5.5f, b.first + 5.5f, b.second - 5f, b.second + 5f))
     }
 
-    // 3. Sundarbans Mangrove Forest & Watchtower (-145, 535)
-    mb.addBox(-118f, 2.5f, 520f, 4.5f, 5.0f, 4.5f, 0xFF8D6E63)
-    mb.addBox(-118f, 5.3f, 520f, 5.5f, 0.5f, 5.5f, 0xFF008751)
-    colliders.add(Aabb2D(-120.5f, -115.5f, 517.5f, 522.5f))
+    // 3. Barishal City & Kirtankhola Riverfront (100, 820)
+    for ((bx, bz, bh) in listOf(
+      Triple(68f, 792f, 14f), Triple(128f, 792f, 16f),
+      Triple(68f, 848f, 12f), Triple(128f, 848f, 15f),
+    )) {
+      mb.addBox(bx, bh * 0.5f, bz, 11f, bh, 10f, 0xFFE5B89B)
+      if (extraDetail) lightsMb.addBox(bx, bh * 0.6f, bz + 5.1f, 6f, 1.2f, 0.1f, 0xFFFFE57F)
+      colliders.add(Aabb2D(bx - 5.5f, bx + 5.5f, bz - 5f, bz + 5f))
+    }
+    // Floating River Market Boats on Kirtankhola River
+    for (bz in listOf(805f, 830f, 855f)) {
+      mb.addBox(172f, 0.4f, bz, 3.2f, 0.8f, 7.5f, 0xFF6D4C41)
+      mb.addBox(172f, 1.2f, bz, 2.2f, 0.8f, 3.5f, 0xFFF4B400)
+    }
 
-    for (ix in -195..-95 step 13) {
-      for (iz in 505..565 step 13) {
-        if (ix in -126..-110 && iz in 512..528) continue
+    // 4. Kuakata Sea Beach Resort & Sunrise Watchtower (105, 1075)
+    mb.addBox(74f, 4.5f, 1068f, 14f, 9.0f, 12f, 0xFFFFF8E1)
+    mb.addBox(74f, 9.3f, 1068f, 15f, 0.6f, 13f, 0xFF008751)
+    lightsMb.addBox(74f, 5.5f, 1074.2f, 8f, 1.2f, 0.2f, 0xFFFFE57F)
+    colliders.add(Aabb2D(67f, 81f, 1062f, 1074f))
+
+    mb.addBox(132f, 3.0f, 1078f, 4.5f, 6.0f, 4.5f, 0xFFFFB74D)
+    mb.addBox(132f, 6.4f, 1078f, 5.8f, 0.6f, 5.8f, 0xFFD32F2F)
+    colliders.add(Aabb2D(129.5f, 134.5f, 1075.5f, 1080.5f))
+
+    // 5. Sundarbans Mangrove Forest & Watchtower (-290, 1055) — starts cleanly south of z=1032 road end!
+    mb.addBox(-252f, 2.5f, 1048f, 4.5f, 5.0f, 4.5f, 0xFF8D6E63)
+    mb.addBox(-252f, 5.3f, 1048f, 5.5f, 0.5f, 5.5f, 0xFF008751)
+    colliders.add(Aabb2D(-254.5f, -249.5f, 1045.5f, 1050.5f))
+
+    for (ix in -375..-205 step 15) {
+      for (iz in 1042..1120 step 15) {
+        if (ix in -264..-240 && iz in 1038..1058) continue
         val px = ix.toFloat() + ((iz * 3) % 5)
         val pz = iz.toFloat() + ((ix * 2) % 4)
+        if (overlapsAnyRoad(px - 1f, px + 1f, pz - 1f, pz + 1f)) continue
         mb.addCylinder(px, 2.0f, pz, 0.32f, 0.48f, 4.0f, 6, 0xFF4E342E)
-        mb.addDome(px, 3.6f, pz, 2.8f, 7, 3, 0xFF1B5E20)
+        mb.addDome(px, 3.6f, pz, 2.9f, 7, 3, 0xFF1B5E20)
         colliders.add(Aabb2D(px - 0.55f, px + 0.55f, pz - 0.55f, pz + 0.55f))
       }
     }
   }
 
-  private fun buildNorthBengalCities(
+  private fun buildNorthBengalAndMymensingh(
     mb: MeshBuilder,
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
     extraDetail: Boolean,
   ) {
-    // 1. Rajshahi City, Puthia Rajbari (-245, -25) & Mango Orchards
-    val rx = -245f
-    val rz = -25f
+    // 0. Mymensingh Shashi Lodge (-68, -395) — cleanly west & north of Mymensingh spur z=-370!
+    val mx = -68f
+    val mz = -395f
+    mb.addBox(mx, 0.45f, mz, 36f, 0.9f, 20f, 0xFFE5DED0)
+    mb.addBox(mx, 4.5f, mz, 30f, 7.6f, 14f, 0xFFF8BBD0)
+    mb.addBox(mx, 8.6f, mz, 30.8f, 0.6f, 14.6f, 0xFFFFFFFF)
+    mb.addDome(mx, 8.9f, mz, 3.8f, 10, 5, 0xFFD81B60)
+    lightsMb.addBox(mx, 7.8f, mz + 7.1f, 20f, 0.3f, 0.25f, 0xFFFFF59D)
+    colliders.add(Aabb2D(mx - 15.5f, mx + 15.5f, mz - 7.5f, mz + 7.5f))
+
+    for ((bx, bz, bh) in listOf(Triple(-32f, -392f, 12f), Triple(-32f, -348f, 11f), Triple(24f, -352f, 14f))) {
+      mb.addBox(bx, bh * 0.5f, bz, 10f, bh, 10f, 0xFFD4E2D4)
+      colliders.add(Aabb2D(bx - 5f, bx + 5f, bz - 5f, bz + 5f))
+    }
+
+    // 1. Rajshahi Puthia Rajbari (-498, -55) — cleanly west of x=-460 & north of z=-20!
+    val rx = -498f
+    val rz = -55f
     mb.addBox(rx, 0.45f, rz, 44f, 0.9f, 22f, 0xFFE5DED0)
     mb.addBox(rx, 5.0f, rz, 38f, 8.4f, 15f, 0xFFF3EFE6)
     mb.addBox(rx, 9.5f, rz, 38.8f, 0.7f, 15.6f, 0xFFB74A3D)
@@ -797,27 +843,29 @@ object DhakaWorldBuilder {
     lightsMb.addBox(rx, 9.0f, rz + 7.9f, 26f, 0.35f, 0.25f, 0xFFFFE082)
     colliders.add(Aabb2D(rx - 19.5f, rx + 19.5f, rz - 8.2f, rz + 8.2f))
 
-    // Rajshahi Town Buildings
+    // Rajshahi Town Buildings & Mango Orchards (cleanly off x=-460 and z=-20)
     for ((bx, bz, bh) in listOf(
-      Triple(-220f, 8f, 11f), Triple(-202f, 8f, 14f),
-      Triple(-268f, 12f, 10f), Triple(-224f, -44f, 13f),
+      Triple(-432f, -45f, 12f), Triple(-412f, -45f, 15f),
+      Triple(-492f, 8f, 11f), Triple(-428f, 35f, 13f),
     )) {
+      if (overlapsAnyRoad(bx - 6f, bx + 6f, bz - 6f, bz + 6f)) continue
       mb.addBox(bx, bh * 0.5f, bz, 11f, bh, 10f, 0xFFE8DFCA)
       if (extraDetail) lightsMb.addBox(bx, bh * 0.6f, bz + 5.1f, 6f, 1.0f, 0.1f, 0xFFFFE57F)
       colliders.add(Aabb2D(bx - 5.5f, bx + 5.5f, bz - 5f, bz + 5f))
     }
 
-    // Rajshahi Mango Orchards
-    for (mx in -275..-215 step 13) {
-      mb.addCylinder(mx.toFloat(), 1.8f, rz - 32f, 0.3f, 0.42f, 3.6f, 6, 0xFF5D4037)
-      mb.addDome(mx.toFloat(), 3.4f, rz - 32f, 2.7f, 7, 3, 0xFF2E7D32)
-      mb.addBox(mx.toFloat() + 1.0f, 2.9f, rz - 30.2f, 0.5f, 0.5f, 0.5f, 0xFFFFC107)
-      colliders.add(Aabb2D(mx - 0.5f, mx + 0.5f, rz - 32.5f, rz - 31.5f))
+    for (ox in -442..-392 step 13) {
+      val oxF = ox.toFloat()
+      val ozF = -78f
+      mb.addCylinder(oxF, 1.8f, ozF, 0.3f, 0.42f, 3.6f, 6, 0xFF5D4037)
+      mb.addDome(oxF, 3.4f, ozF, 2.7f, 7, 3, 0xFF2E7D32)
+      mb.addBox(oxF + 1.0f, 2.9f, ozF + 1.8f, 0.5f, 0.5f, 0.5f, 0xFFFFC107)
+      colliders.add(Aabb2D(oxF - 0.5f, oxF + 0.5f, ozF - 0.5f, ozF + 0.5f))
     }
 
-    // 2. Bogura Mahasthangarh (-175, -200) — Walled Ancient Terracotta Citadel + Open Gate
-    val bx = -175f
-    val bz = -200f
+    // 2. Bogura Mahasthangarh (-340, -368) — cleanly north of z=-320 highway!
+    val bx = -340f
+    val bz = -368f
     val ancientBrick = 0xFF9E4738
     mb.addBox(bx, 2.0f, bz - 20f, 44f, 4.0f, 2.8f, ancientBrick)
     colliders.add(Aabb2D(bx - 22f, bx + 22f, bz - 21.4f, bz - 18.6f))
@@ -826,21 +874,19 @@ object DhakaWorldBuilder {
     mb.addBox(bx + 20f, 2.0f, bz, 2.8f, 4.0f, 40f, ancientBrick)
     colliders.add(Aabb2D(bx + 18.6f, bx + 21.4f, bz - 20f, bz + 20f))
 
-    // Stupa mound inside
     mb.addBox(bx, 1.5f, bz, 16f, 3.0f, 16f, 0xFFB85C47)
     mb.addBox(bx, 3.8f, bz, 11f, 2.2f, 11f, ancientBrick)
     mb.addDome(bx, 4.9f, bz, 3.8f, 8, 4, 0xFFC76D52)
     colliders.add(Aabb2D(bx - 8.2f, bx + 8.2f, bz - 8.2f, bz + 8.2f))
 
-    // Bogura Town Blocks
-    for ((tx, tz, th) in listOf(Triple(-135f, -182f, 11f), Triple(-118f, -182f, 14f), Triple(-138f, -218f, 10f))) {
+    for ((tx, tz, th) in listOf(Triple(-275f, -346f, 12f), Triple(-255f, -346f, 14f), Triple(-280f, -296f, 11f))) {
       mb.addBox(tx, th * 0.5f, tz, 10f, th, 10f, 0xFFD8C4B6)
       colliders.add(Aabb2D(tx - 5f, tx + 5f, tz - 5f, tz + 5f))
     }
 
-    // 3. Rangpur Tajhat Palace (-45, -275) — Grand White Neoclassical Palace + Town
-    val tx = -45f
-    val tz = -275f
+    // 3. Rangpur Tajhat Palace (-110, -618) — cleanly north of z=-575 highway!
+    val tx = -110f
+    val tz = -618f
     val marble = 0xFFF7F8FA
     mb.addBox(tx, 0.55f, tz, 46f, 1.1f, 20f, 0xFFDCDAD5)
     mb.addBox(tx, 5.2f, tz, 40f, 8.4f, 14f, marble)
@@ -853,7 +899,7 @@ object DhakaWorldBuilder {
     lightsMb.addBox(tx, 9.0f, tz + 7.2f, 26f, 0.3f, 0.25f, 0xFFFFF59D)
     colliders.add(Aabb2D(tx - 20.5f, tx + 20.5f, tz - 7.5f, tz + 8.5f))
 
-    for ((rx2, rz2, rh2) in listOf(Triple(-82f, -258f, 10f), Triple(-102f, -258f, 13f), Triple(-18f, -256f, 12f))) {
+    for ((rx2, rz2, rh2) in listOf(Triple(-138f, -552f, 11f), Triple(-112f, -552f, 14f), Triple(-46f, -552f, 12f))) {
       mb.addBox(rx2, rh2 * 0.5f, rz2, 10f, rh2, 10f, 0xFFCBD9E6)
       colliders.add(Aabb2D(rx2 - 5f, rx2 + 5f, rz2 - 5f, rz2 + 5f))
     }
@@ -866,45 +912,56 @@ object DhakaWorldBuilder {
     colliders: MutableList<Aabb2D>,
     extraDetail: Boolean,
   ) {
-    // Ali Amjad's Clock Tower near Surma River (220, -48)
-    mb.addBox(220f, 4.0f, -48f, 3.6f, 8.0f, 3.6f, 0xFFF5F5F5)
-    mb.addCone(220f, 9.6f, -48f, 2.4f, 3.2f, 4, 0xFFD92B3A)
-    lightsMb.addBox(220f, 6.2f, -46.1f, 1.4f, 1.4f, 0.2f, 0xFFFFF59D)
-    colliders.add(Aabb2D(218f, 222f, -50f, -46f))
+    // Ali Amjad's Clock Tower near Keane Bridge (418, -98)
+    mb.addBox(418f, 4.0f, -98f, 3.6f, 8.0f, 3.6f, 0xFFF5F5F5)
+    mb.addCone(418f, 9.6f, -98f, 2.4f, 3.2f, 4, 0xFFD92B3A)
+    lightsMb.addBox(418f, 6.2f, -96.1f, 1.4f, 1.4f, 0.2f, 0xFFFFF59D)
+    colliders.add(Aabb2D(416f, 420f, -100f, -96f))
 
-    // Sylhet City Buildings (210..260, -85..-52)
+    // Sylhet City Buildings cleanly beside x=440
     for ((sx, sz, sh) in listOf(
-      Triple(212f, -66f, 12f), Triple(252f, -64f, 14f),
-      Triple(256f, -88f, 10f), Triple(216f, -92f, 13f),
+      Triple(414f, -124f, 13f), Triple(464f, -124f, 15f),
+      Triple(464f, -152f, 12f), Triple(414f, -154f, 14f),
     )) {
       mb.addBox(sx, sh * 0.5f, sz, 10f, sh, 9f, 0xFFE8DFCA)
       if (extraDetail) lightsMb.addBox(sx, sh * 0.6f, sz + 4.6f, 6f, 1.0f, 0.1f, 0xFFFFE57F)
       colliders.add(Aabb2D(sx - 5f, sx + 5f, sz - 4.5f, sz + 4.5f))
     }
 
-    // Terraced Sylhet Tea Garden Rows around (295, -110)
-    for (row in 0..7) {
-      val rz = -124f + row * 4.5f
-      val ry = getTerrainHeight(295f, rz)
-      mb.addBox(295f, ry + 0.5f, rz, 34f, 1.0f, 2.4f, if (row % 2 == 0) 0xFF558B2F else 0xFF689F38)
+    // Terraced Tea Gardens around (520, -245) — north of z=-210 road
+    for (row in 0..8) {
+      val rz = -268f + row * 5.2f
+      val ry = getTerrainHeight(520f, rz)
+      mb.addBox(520f, ry + 0.5f, rz, 44f, 1.0f, 2.6f, if (row % 2 == 0) 0xFF558B2F else 0xFF689F38)
     }
 
-    // Jaflong Stone River & Waterfall (325, -185)
-    waterMb.addBox(325f, 0.2f, -185f, 24f, 0.3f, 26f, 0xFF26C6DA)
-    waterMb.addBox(335f, 4.5f, -196f, 4.0f, 9.0f, 4.0f, 0xFF80DEEA)
+    // Jaflong Stone River & Waterfall (630, -405)
+    waterMb.addBox(630f, 0.2f, -405f, 30f, 0.3f, 32f, 0xFF26C6DA)
+    waterMb.addBox(644f, 5.5f, -418f, 4.5f, 11.0f, 4.5f, 0xFF80DEEA)
   }
 
-  private fun buildChattogramAndBandarban(
+  private fun buildCumillaChattogramBandarban(
     mb: MeshBuilder,
     waterMb: MeshBuilder,
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
     extraDetail: Boolean,
   ) {
-    // 1. Chattogram Seaport Quay & Containers (212, 195) west of x=245 highway
-    val cx = 212f
-    val cz = 195f
-    mb.addBox(cx, 0.5f, cz, 46f, 1.0f, 32f, 0xFF90A4AE)
+    // 0. Cumilla Mainamati Shalban Vihara (355, 165) — ancient Buddhist Stupa Monastery east of x=310 road
+    val vx = 355f
+    val vz = 165f
+    val terracotta = 0xFFA64B3C
+    mb.addBox(vx, 0.6f, vz, 38f, 1.2f, 36f, 0xFFD7CCC8)
+    mb.addBox(vx, 2.4f, vz, 22f, 3.2f, 22f, terracotta)
+    mb.addBox(vx, 4.4f, vz, 14f, 2.0f, 14f, 0xFFBF5A43)
+    mb.addDome(vx, 5.4f, vz, 4.8f, 10, 5, 0xFFD84315)
+    lightsMb.addBox(vx, 2.8f, vz - 11.2f, 10f, 0.3f, 0.2f, 0xFFFFE082)
+    colliders.add(Aabb2D(vx - 19f, vx + 19f, vz - 18f, vz + 18f))
+
+    // 1. Chattogram Seaport Quay & Containers (405, 345) — cleanly west of x=460 highway!
+    val cx = 405f
+    val cz = 345f
+    mb.addBox(cx, 0.5f, cz, 48f, 1.0f, 34f, 0xFF90A4AE)
     val containerColors = longArrayOf(0xFFD92B3A, 0xFF008751, 0xFF1565C0, 0xFFF4B400)
     for (i in 0..7) {
       val ox = -15f + (i % 4) * 10f
@@ -914,41 +971,39 @@ object DhakaWorldBuilder {
       colliders.add(Aabb2D(cx + ox - 3.2f, cx + ox + 3.2f, cz + oz - 1.5f, cz + oz + 1.5f))
     }
 
-    // Towering Yellow Port Gantry Cranes with colliders
     for (gx in listOf(cx - 12f, cx, cx + 12f)) {
-      mb.addBox(gx, 7.5f, cz + 13f, 1.2f, 14f, 1.2f, 0xFFF4B400)
-      mb.addBox(gx, 14.2f, cz + 16.5f, 1.4f, 1.0f, 11.0f, 0xFFF4B400)
-      lightsMb.addBox(gx, 14.9f, cz + 16.5f, 0.8f, 0.4f, 0.8f, 0xFFFFD54F)
-      colliders.add(Aabb2D(gx - 0.8f, gx + 0.8f, cz + 12.2f, cz + 13.8f))
+      mb.addBox(gx, 7.5f, cz + 14f, 1.2f, 14f, 1.2f, 0xFFF4B400)
+      mb.addBox(gx, 14.2f, cz + 17.5f, 1.4f, 1.0f, 11.0f, 0xFFF4B400)
+      lightsMb.addBox(gx, 14.9f, cz + 17.5f, 0.8f, 0.4f, 0.8f, 0xFFFFD54F)
+      colliders.add(Aabb2D(gx - 0.8f, gx + 0.8f, cz + 13.2f, cz + 14.8f))
     }
 
-    // Docked Cargo Ship in Karnaphuli River (196, 238)
-    mb.addBox(196f, 1.2f, 238f, 24f, 2.4f, 7f, 0xFFB71C1C)
-    mb.addBox(204f, 3.6f, 238f, 5f, 3.2f, 6f, 0xFFF5F5F5)
-    colliders.add(Aabb2D(184f, 208f, 234.5f, 241.5f))
+    // Docked Cargo Ship in Karnaphuli River
+    mb.addBox(385f, 1.2f, 415f, 28f, 2.4f, 8f, 0xFFB71C1C)
+    mb.addBox(395f, 3.6f, 415f, 6f, 3.2f, 7f, 0xFFF5F5F5)
+    colliders.add(Aabb2D(371f, 399f, 411f, 419f))
 
-    // Chattogram Agrabad Commercial Towers (straddling east/west of x=245 cleanly)
+    // Chattogram Agrabad Commercial Towers cleanly beside x=460
     for ((tx, tz, th) in listOf(
-      Triple(222f, 155f, 18f), Triple(264f, 150f, 22f),
-      Triple(282f, 158f, 15f), Triple(268f, 205f, 14f),
+      Triple(434f, 290f, 20f), Triple(484f, 290f, 24f),
+      Triple(486f, 322f, 16f), Triple(484f, 372f, 15f),
     )) {
       mb.addBox(tx, th * 0.5f, tz, 11f, th, 11f, 0xFFCBD9E6)
       if (extraDetail) lightsMb.addBox(tx, th * 0.55f, tz + 5.6f, 7f, 1.4f, 0.1f, 0xFFFFE57F)
       colliders.add(Aabb2D(tx - 5.5f, tx + 5.5f, tz - 5.5f, tz + 5.5f))
     }
 
-    // 2. Bandarban Nilgiri Viewpoint Resort atop Peak (385, 185)
-    val peakY = getTerrainHeight(385f, 185f)
-    mb.addBox(385f, peakY + 0.5f, 185f, 16f, 0.8f, 16f, 0xFF8D6E63)
-    mb.addBox(385f, peakY + 4.2f, 185f, 11f, 0.5f, 11f, 0xFFD92B3A)
-    for (ox in listOf(-4.5f, 4.5f)) {
-      for (oz in listOf(-4.5f, 4.5f)) {
-        mb.addCylinder(385f + ox, peakY + 2.4f, 185f + oz, 0.25f, 0.25f, 3.6f, 6, 0xFF5D4037)
-        colliders.add(Aabb2D(385f + ox - 0.5f, 385f + ox + 0.5f, 185f + oz - 0.5f, 185f + oz + 0.5f))
+    // 2. Bandarban Nilgiri Viewpoint Resort atop Peak (728, 350) — cleanly east of road end (698)!
+    val peakY = getTerrainHeight(728f, 350f)
+    mb.addBox(728f, peakY + 0.5f, 350f, 18f, 0.9f, 18f, 0xFF8D6E63)
+    mb.addBox(728f, peakY + 4.4f, 350f, 12f, 0.5f, 12f, 0xFFD92B3A)
+    for (ox in listOf(-5.0f, 5.0f)) {
+      for (oz in listOf(-5.0f, 5.0f)) {
+        mb.addCylinder(728f + ox, peakY + 2.5f, 350f + oz, 0.25f, 0.25f, 3.8f, 6, 0xFF5D4037)
+        colliders.add(Aabb2D(728f + ox - 0.5f, 728f + ox + 0.5f, 350f + oz - 0.5f, 350f + oz + 0.5f))
       }
     }
-    // Hill Waterfall Stream
-    waterMb.addBox(362f, 4.5f, 212f, 3.5f, 8f, 14f, 0xFF4DD0E1)
+    waterMb.addBox(685f, 5.5f, 395f, 4.0f, 9f, 16f, 0xFF4DD0E1)
   }
 
   private fun buildCoxsBazarAndSaintMartin(
@@ -957,40 +1012,40 @@ object DhakaWorldBuilder {
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
   ) {
-    // Beachfront Resorts along Cox's Bazar Marine Drive (x = 258, z = 390..500)
-    for ((idx, rz) in listOf(395f, 425f, 465f, 495f).withIndex()) {
-      val h = if (idx % 2 == 0) 14f else 11f
-      mb.addBox(258f, h * 0.5f, rz, 12f, h, 14f, 0xFFFFF8E1)
-      mb.addBox(258f, h + 0.4f, rz, 13f, 0.6f, 15f, 0xFF008751)
-      lightsMb.addBox(264.1f, h * 0.6f, rz, 0.2f, 1.5f, 8f, 0xFFFFE57F)
-      colliders.add(Aabb2D(252f, 264f, rz - 7f, rz + 7f))
+    // Beachfront Resorts west of Cox's Bazar Marine Drive (x = 556, road x = 580)
+    for ((idx, rz) in listOf(750f, 800f, 895f, 955f).withIndex()) {
+      val h = if (idx % 2 == 0) 15f else 12f
+      mb.addBox(556f, h * 0.5f, rz, 12f, h, 16f, 0xFFFFF8E1)
+      mb.addBox(556f, h + 0.4f, rz, 13f, 0.6f, 17f, 0xFF008751)
+      lightsMb.addBox(562.1f, h * 0.6f, rz, 0.2f, 1.5f, 8f, 0xFFFFE57F)
+      colliders.add(Aabb2D(550f, 562f, rz - 8f, rz + 8f))
     }
 
-    // Beach Umbrellas & Chairs along the Golden Sand (x = 305)
-    for (z in 370..520 step 18) {
-      val ux = 308f
+    // Beach Umbrellas & Chairs along the Golden Sand (x = 635)
+    for (z in 730..1010 step 24) {
+      val ux = 635f
       val uz = z.toFloat()
       mb.addCylinder(ux, 1.4f, uz, 0.1f, 0.1f, 2.8f, 6, 0xFFECEFF1)
-      mb.addCone(ux, 2.9f, uz, 2.2f, 0.9f, 8, if (z % 36 == 0) 0xFFD32F2F else 0xFFF4B400)
+      mb.addCone(ux, 2.9f, uz, 2.2f, 0.9f, 8, if (z % 48 == 0) 0xFFD32F2F else 0xFFF4B400)
       mb.addBox(ux - 1.8f, 0.4f, uz, 1.6f, 0.35f, 0.8f, 0xFFFFFFFF)
       colliders.add(Aabb2D(ux - 0.5f, ux + 0.5f, uz - 0.5f, uz + 0.5f))
     }
 
-    // Beach Lifeguard Watchtower
-    mb.addBox(294f, 3.0f, 445f, 4.0f, 6.0f, 4.0f, 0xFFFFB74D)
-    mb.addBox(294f, 6.4f, 445f, 5.2f, 0.6f, 5.2f, 0xFFD32F2F)
-    colliders.add(Aabb2D(292f, 296f, 443f, 447f))
-    waterMb.addBox(334f, -0.3f, 445f, 5f, 0.15f, 190f, 0xFFE0F7FA)
+    // Beach Lifeguard Watchtower (616, 880)
+    mb.addBox(616f, 3.0f, 880f, 4.0f, 6.0f, 4.0f, 0xFFFFB74D)
+    mb.addBox(616f, 6.4f, 880f, 5.2f, 0.6f, 5.2f, 0xFFD32F2F)
+    colliders.add(Aabb2D(614f, 618f, 878f, 882f))
+    waterMb.addBox(666f, -0.3f, 875f, 6f, 0.15f, 370f, 0xFFE0F7FA)
 
-    // Saint Martin's Coral Island (405, 545)
-    val sx = 405f
-    val sz = 545f
-    waterMb.addCylinder(sx, -0.32f, sz, 34f, 34f, 0.18f, 14, 0xFF26C6DA)
-    mb.addCylinder(sx, -0.05f, sz, 24f, 27f, 0.9f, 14, 0xFFE6D39A)
+    // Saint Martin's Coral Island (790, 1110)
+    val sx = 790f
+    val sz = 1110f
+    waterMb.addCylinder(sx, -0.32f, sz, 38f, 38f, 0.18f, 14, 0xFF26C6DA)
+    mb.addCylinder(sx, -0.05f, sz, 27f, 30f, 0.9f, 14, 0xFFE6D39A)
     for (angleIdx in 0..7) {
       val a = (angleIdx * PI / 4.0).toFloat()
-      val px = sx + cos(a) * 14f
-      val pz = sz + sin(a) * 14f
+      val px = sx + cos(a) * 16f
+      val pz = sz + sin(a) * 16f
       mb.addCylinder(px, 2.5f, pz, 0.25f, 0.38f, 4.8f, 6, 0xFF6D4C41)
       mb.addDome(px, 4.6f, pz, 2.4f, 7, 3, 0xFF2E7D32)
       colliders.add(Aabb2D(px - 0.5f, px + 0.5f, pz - 0.5f, pz + 0.5f))
@@ -1017,37 +1072,37 @@ object DhakaWorldBuilder {
 
     data class BldgSpec(val x: Float, val z: Float, val w: Float, val h: Float, val d: Float, val colorIdx: Int)
     val buildings = listOf(
-      // Farmgate & Kawran Bazar
-      BldgSpec(22f, 6f, 12f, 18f, 11f, 3),
-      BldgSpec(22f, 28f, 12f, 14f, 10f, 1),
-      BldgSpec(24f, -34f, 13f, 20f, 12f, 0),
-      BldgSpec(-56f, -38f, 12f, 15f, 11f, 2),
-      BldgSpec(-56f, 12f, 11f, 13f, 12f, 4),
-      BldgSpec(-56f, 36f, 11f, 16f, 10f, 0),
-      BldgSpec(-18f, 38f, 10f, 11f, 9f, 5),
+      // Farmgate & Kawran Bazar (between x=0 and x=60)
+      BldgSpec(26f, 0f, 13f, 19f, 12f, 3),
+      BldgSpec(26f, 42f, 13f, 15f, 11f, 1),
+      BldgSpec(38f, -52f, 14f, 21f, 12f, 0),
+      BldgSpec(-64f, -45f, 11f, 15f, 11f, 2),
+      BldgSpec(-64f, 8f, 11f, 14f, 11f, 4),
+      BldgSpec(-24f, 52f, 12f, 16f, 11f, 0),
+      BldgSpec(-24f, 112f, 11f, 13f, 10f, 5),
       // Gulshan & Banani Skyline
-      BldgSpec(145f, -58f, 14f, 24f, 12f, 3),
-      BldgSpec(145f, -32f, 13f, 19f, 12f, 0),
-      BldgSpec(145f, 4f, 14f, 22f, 12f, 4),
-      BldgSpec(102f, -58f, 12f, 16f, 10f, 1),
+      BldgSpec(145f, -92f, 15f, 26f, 13f, 3),
+      BldgSpec(175f, -120f, 14f, 22f, 12f, 0),
+      BldgSpec(190f, -172f, 14f, 20f, 12f, 4),
+      BldgSpec(105f, -92f, 13f, 17f, 11f, 1),
       // Mirpur & Uttara
-      BldgSpec(-74f, -86f, 12f, 15f, 11f, 2),
-      BldgSpec(-112f, -86f, 11f, 13f, 11f, 0),
-      BldgSpec(-112f, -40f, 12f, 17f, 10f, 3),
-      BldgSpec(24f, -108f, 13f, 18f, 11f, 1),
-      BldgSpec(48f, -108f, 12f, 14f, 11f, 5),
+      BldgSpec(-112f, -124f, 13f, 16f, 11f, 2),
+      BldgSpec(-172f, -112f, 12f, 14f, 11f, 0),
+      BldgSpec(-172f, -58f, 13f, 18f, 11f, 3),
+      BldgSpec(36f, -178f, 14f, 19f, 12f, 1),
+      BldgSpec(68f, -178f, 13f, 15f, 11f, 5),
       // Motijheel & Old Dhaka
-      BldgSpec(112f, 92f, 13f, 21f, 12f, 3),
-      BldgSpec(142f, 92f, 14f, 25f, 12f, 0),
-      BldgSpec(20f, 96f, 11f, 15f, 10f, 2),
-      BldgSpec(-64f, 106f, 10f, 12f, 10f, 4),
+      BldgSpec(165f, 118f, 14f, 23f, 12f, 3),
+      BldgSpec(192f, 118f, 15f, 27f, 13f, 0),
+      BldgSpec(24f, 116f, 12f, 16f, 10f, 2),
+      BldgSpec(-118f, 116f, 11f, 13f, 10f, 4),
     )
 
     for (b in buildings) {
+      if (overlapsAnyRoad(b.x - b.w * 0.5f, b.x + b.w * 0.5f, b.z - b.d * 0.5f, b.z + b.d * 0.5f)) continue
       val col = buildingColors[b.colorIdx % buildingColors.size]
       mb.addBox(b.x, b.h * 0.5f, b.z, b.w, b.h, b.d, col)
       mb.addBox(b.x, b.h + 0.3f, b.z, b.w + 0.4f, 0.6f, b.d + 0.4f, 0xFF90A4AE)
-      // Dhaka Rooftop Water Tank
       val tankColor = if (b.colorIdx % 2 == 0) 0xFF1E88E5 else 0xFF212121
       mb.addCylinder(b.x + b.w * 0.22f, b.h + 1.5f, b.z - b.d * 0.2f, 1.0f, 1.0f, 1.8f, 8, tankColor)
 
@@ -1096,17 +1151,20 @@ object DhakaWorldBuilder {
     fuelPumps: MutableList<Vec3>,
   ) {
     val tongLocations = listOf(
-      Vec3(9.5f, 0f, -8f),
-      Vec3(32f, 0f, 56f),
-      Vec3(-16f, 0f, 102f),
-      Vec3(38f, 0f, -19f),
-      Vec3(-232f, 0f, -6f),
-      Vec3(228f, 0f, -58f),
-      Vec3(-152f, 0f, 440f),
-      Vec3(236f, 0f, 176f),
-      Vec3(270f, 0f, 415f),
+      Vec3(11f, 0f, -8f),
+      Vec3(48f, 0f, 68f),
+      Vec3(-16f, 0f, 134f),
+      Vec3(45f, 0f, -32f),
+      Vec3(-448f, 0f, -32f),
+      Vec3(426f, 0f, -108f),
+      Vec3(-332f, 0f, 834f),
+      Vec3(446f, 0f, 326f),
+      Vec3(566f, 0f, 815f),
+      Vec3(-14f, 0f, -384f),
+      Vec3(88f, 0f, 834f),
     )
     for (loc in tongLocations) {
+      if (overlapsAnyRoad(loc.x - 1.6f, loc.x + 1.6f, loc.z - 1.2f, loc.z + 1.9f)) continue
       mb.addBox(loc.x, 0.6f, loc.z, 2.8f, 1.2f, 1.8f, 0xFF8D6E63)
       mb.addBox(loc.x, 2.5f, loc.z, 3.4f, 0.25f, 2.4f, 0xFF546E7A)
       mb.addCylinder(loc.x - 1.3f, 1.3f, loc.z + 0.9f, 0.08f, 0.08f, 2.6f, 6, 0xFFA1887F)
@@ -1118,16 +1176,19 @@ object DhakaWorldBuilder {
     }
 
     val pumpLocations = listOf(
-      Vec3(-11f, 0f, -32f),
-      Vec3(11f, 0f, 84f),
-      Vec3(-236f, 0f, -45f),
-      Vec3(-158f, 0f, -182f),
-      Vec3(224f, 0f, -82f),
-      Vec3(-76f, 0f, 432f),
-      Vec3(234f, 0f, 282f),
-      Vec3(266f, 0f, 382f),
+      Vec3(-12f, 0f, -12f),
+      Vec3(12f, 0f, 110f),
+      Vec3(-448f, 0f, -68f),
+      Vec3(-318f, 0f, -334f),
+      Vec3(426f, 0f, -142f),
+      Vec3(-156f, 0f, 808f),
+      Vec3(446f, 0f, 480f),
+      Vec3(566f, 0f, 755f),
+      Vec3(14f, 0f, -356f),
+      Vec3(88f, 0f, 868f),
     )
     for (p in pumpLocations) {
+      if (overlapsAnyRoad(p.x - 1.2f, p.x + 1.2f, p.z - 1.0f, p.z + 1.0f)) continue
       mb.addBox(p.x, 3.8f, p.z, 6.5f, 0.55f, 4.8f, 0xFFD92B3A)
       mb.addCylinder(p.x - 2.4f, 1.9f, p.z, 0.22f, 0.22f, 3.8f, 6, 0xFFECEFF1)
       mb.addCylinder(p.x + 2.4f, 1.9f, p.z, 0.22f, 0.22f, 3.8f, 6, 0xFFECEFF1)
@@ -1144,14 +1205,16 @@ object DhakaWorldBuilder {
     extraDetail: Boolean,
   ) {
     val treeSpots = listOf(
-      Pair(-16f, -10f), Pair(16f, -38f), Pair(14f, -72f), Pair(-18f, 22f),
-      Pair(28f, 32f), Pair(58f, 44f), Pair(-48f, 52f), Pair(-14f, 84f),
-      Pair(66f, 80f), Pair(36f, -44f), Pair(-68f, -24f), Pair(18f, 108f),
-      Pair(-205f, -32f), Pair(-160f, -165f), Pair(-20f, -248f),
-      Pair(208f, -50f), Pair(-130f, 440f), Pair(225f, 175f),
+      Pair(-18f, -10f), Pair(18f, -36f), Pair(28f, -96f), Pair(-18f, 26f),
+      Pair(40f, 44f), Pair(82f, 52f), Pair(-68f, 56f), Pair(-14f, 120f),
+      Pair(92f, 108f), Pair(46f, -72f), Pair(-96f, -24f), Pair(18f, 162f),
+      Pair(-412f, -34f), Pair(-305f, -334f), Pair(-78f, -592f),
+      Pair(412f, -110f), Pair(-232f, 836f), Pair(442f, 250f),
+      Pair(-14f, -320f), Pair(322f, 128f), Pair(84f, 910f), Pair(564f, 920f),
     )
     for ((idx, spot) in treeSpots.withIndex()) {
       val (tx, tz) = spot
+      if (overlapsAnyRoad(tx - 0.8f, tx + 0.8f, tz - 0.8f, tz + 0.8f)) continue
       mb.addCylinder(tx, 1.8f, tz, 0.26f, 0.38f, 3.6f, 6, 0xFF5D4037)
       val canopyColor = if (idx % 3 == 0) 0xFFE53935 else 0xFF2E7D32
       mb.addDome(tx, 3.4f, tz, 2.3f, 7, 3, canopyColor)

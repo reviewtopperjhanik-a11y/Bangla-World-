@@ -67,27 +67,65 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       checkForGithubUpdate(silent = true)
     }
 
-    // Mission timer loop (1s tick)
+    // Mission timer & Wanted Stars cooldown loop (1s tick)
     viewModelScope.launch {
       while (true) {
         delay(1000L)
         val curr = _uiState.value
         val active = curr.activeMission
+        var nextMission = active
+        var nextPickedUp = curr.missionPickedUp
+        var nextTimeLeft = curr.missionTimeLeftSec
+        var nextToast = curr.toastMessage
+        var nextWantedStars = curr.wantedStars
+        var nextWantedCd = curr.wantedCooldownSec
+        var nextXp = curr.xp
+        var nextLvl = curr.level
+        var changed = false
+
         if (active != null && !curr.showWelcomeOverlay && curr.activeModal == HudModal.NONE) {
           val nextSec = curr.missionTimeLeftSec - 1
+          changed = true
           if (nextSec <= 0) {
-            _uiState.update {
-              it.copy(
-                activeMission = null,
-                missionPickedUp = false,
-                missionTimeLeftSec = 0,
-                toastMessage = "সময় শেষ! মিশনটি আবার চেষ্টা করুন।",
-              )
-            }
+            nextMission = null
+            nextPickedUp = false
+            nextTimeLeft = 0
+            nextToast = "সময় শেষ! মিশনটি আবার চেষ্টা করুন।"
             renderer.activeMission = null
             renderer.missionPickedUp = false
           } else {
-            _uiState.update { it.copy(missionTimeLeftSec = nextSec) }
+            nextTimeLeft = nextSec
+          }
+        }
+
+        if (curr.wantedStars > 0 && !curr.showWelcomeOverlay && curr.activeModal == HudModal.NONE) {
+          changed = true
+          if (curr.wantedCooldownSec <= 1) {
+            nextWantedStars = 0
+            nextWantedCd = 0
+            val (xpAfter, lvlAfter, _) = applyXpGain(nextXp, nextLvl, 20)
+            nextXp = xpAfter
+            nextLvl = lvlAfter
+            if (nextToast == null) {
+              nextToast = "পুলিশ অ্যালার্ট কমে গেছে! (+২০ XP)"
+            }
+          } else {
+            nextWantedCd = curr.wantedCooldownSec - 1
+          }
+        }
+
+        if (changed) {
+          _uiState.update {
+            it.copy(
+              activeMission = nextMission,
+              missionPickedUp = nextPickedUp,
+              missionTimeLeftSec = nextTimeLeft,
+              wantedStars = nextWantedStars,
+              wantedCooldownSec = nextWantedCd,
+              xp = nextXp,
+              level = nextLvl,
+              toastMessage = nextToast,
+            )
           }
         }
       }
@@ -211,6 +249,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nextToast = "${t.zoneBlockedEvent.titleBn} লক করা আছে! ম্যাপ থেকে আনলক করুন।"
       }
 
+      var nextGpsX = curr.gpsWaypointX
+      var nextGpsZ = curr.gpsWaypointZ
+      var nextGpsLabel = curr.gpsWaypointLabel
+      if (t.waypointReachedEvent) {
+        nextGpsX = null
+        nextGpsZ = null
+        nextGpsLabel = null
+        gainedXp += 15
+        sound.playCoinOrMissionComplete()
+        nextToast = "GPS গন্তব্যে পৌঁছেছেন! (+১৫ XP)"
+      }
+
+      var nextWantedStars = curr.wantedStars
+      var nextWantedCd = curr.wantedCooldownSec
+      if (t.trafficHitEvent) {
+        nextWantedStars = (curr.wantedStars + 1).coerceAtMost(3)
+        nextWantedCd = 18
+        sound.playHorn()
+        nextToast = "সতর্কতা! ট্রাফিক দুর্ঘটনা (★$nextWantedStars ওয়ান্টেড)"
+      }
+
       val (nextXp, nextLvl, levelUps) = applyXpGain(curr.xp, curr.level, gainedXp)
       if (levelUps > 0) {
         nextTaka += 250 * levelUps
@@ -240,6 +299,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nearFuelPump = t.nearFuelPump,
         nearMetroStation = t.nearMetroStation,
         ridingMetro = t.ridingMetro,
+        gpsWaypointX = nextGpsX,
+        gpsWaypointZ = nextGpsZ,
+        gpsWaypointLabel = nextGpsLabel,
+        wantedStars = nextWantedStars,
+        wantedCooldownSec = nextWantedCd,
         completedMissionIds = nextCompleted,
         discoveredLandmarkIds = nextDiscovered,
         activeMission = nextMission,
@@ -618,6 +682,46 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       _uiState.update {
         it.copy(toastMessage = "আনলক করতে ${zone.requiredMissions}টি মিশন অথবা ৳${zone.unlockTaka} লাগবে।")
       }
+    }
+  }
+
+  fun setGpsWaypoint(x: Float, z: Float, label: String) {
+    val cx = x.coerceIn(BanglaWorldCatalog.WORLD_MIN_X, BanglaWorldCatalog.WORLD_MAX_X)
+    val cz = z.coerceIn(BanglaWorldCatalog.WORLD_MIN_Z, BanglaWorldCatalog.WORLD_MAX_Z)
+    renderer.gpsWaypointX = cx
+    renderer.gpsWaypointZ = cz
+    _uiState.update {
+      it.copy(
+        gpsWaypointX = cx,
+        gpsWaypointZ = cz,
+        gpsWaypointLabel = label,
+        toastMessage = "GPS মার্কার সেট: $label",
+      )
+    }
+  }
+
+  fun clearGpsWaypoint() {
+    renderer.gpsWaypointX = null
+    renderer.gpsWaypointZ = null
+    _uiState.update {
+      it.copy(
+        gpsWaypointX = null,
+        gpsWaypointZ = null,
+        gpsWaypointLabel = null,
+        toastMessage = "GPS মার্কার মুছে ফেলা হয়েছে।",
+      )
+    }
+  }
+
+  fun travelToLandmark(lm: LandmarkInfo) {
+    val curr = _uiState.value
+    if (!curr.unlockedZones.contains(lm.zone)) {
+      _uiState.update { it.copy(toastMessage = "আগে ${lm.zone.titleBn} আনলক করুন!") }
+      return
+    }
+    renderer.commandQueue.add(EngineCommand.TeleportTo(lm.x, lm.z))
+    _uiState.update {
+      it.copy(activeModal = HudModal.NONE, toastMessage = "${lm.nameBn}-এ পৌঁছে গেছেন!")
     }
   }
 

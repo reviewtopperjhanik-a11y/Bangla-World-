@@ -70,10 +70,12 @@ import kotlin.math.sin
 @Composable
 fun BangladeshMinimap(
   state: GameUiState,
+  onOpenFullMap: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Surface(
-    modifier = modifier.size(116.dp).testTag("minimap_card"),
+    onClick = onOpenFullMap,
+    modifier = modifier.size(120.dp).testTag("minimap_card"),
     shape = RoundedCornerShape(18.dp),
     color = HudSurfaceDark,
     border = androidx.compose.foundation.BorderStroke(1.5.dp, HudBorder),
@@ -82,40 +84,60 @@ fun BangladeshMinimap(
       Canvas(modifier = Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
+        val spanX = BanglaWorldCatalog.WORLD_MAX_X - BanglaWorldCatalog.WORLD_MIN_X
+        val spanZ = BanglaWorldCatalog.WORLD_MAX_Z - BanglaWorldCatalog.WORLD_MIN_Z
 
-        fun toMapX(worldX: Float): Float = ((worldX + 340f) / 810f).coerceIn(0.04f, 0.96f) * w
-        fun toMapY(worldZ: Float): Float = ((worldZ + 330f) / 930f).coerceIn(0.04f, 0.96f) * h
+        fun toMapX(worldX: Float): Float = ((worldX - BanglaWorldCatalog.WORLD_MIN_X) / spanX).coerceIn(0.03f, 0.97f) * w
+        fun toMapY(worldZ: Float): Float = ((worldZ - BanglaWorldCatalog.WORLD_MIN_Z) / spanZ).coerceIn(0.03f, 0.97f) * h
 
         // Stylized Bangladesh terrain silhouette inside radar
         val bdPath = Path().apply {
-          moveTo(w * 0.28f, h * 0.05f) // Rangpur North
-          lineTo(w * 0.56f, h * 0.14f)
-          lineTo(w * 0.85f, h * 0.22f) // Sylhet North-East
-          lineTo(w * 0.72f, h * 0.48f)
-          lineTo(w * 0.88f, h * 0.62f) // Bandarban
-          lineTo(w * 0.84f, h * 0.94f) // Cox's Bazar / Saint Martin
-          lineTo(w * 0.70f, h * 0.90f)
-          lineTo(w * 0.22f, h * 0.90f) // Sundarbans / Khulna
-          lineTo(w * 0.10f, h * 0.42f) // Rajshahi West
+          moveTo(toMapX(-120f), toMapY(-680f)) // Rangpur North
+          lineTo(toMapX(60f), toMapY(-460f))   // Mymensingh
+          lineTo(toMapX(650f), toMapY(-440f))  // Sylhet Jaflong
+          lineTo(toMapX(510f), toMapY(40f))
+          lineTo(toMapX(760f), toMapY(360f))   // Bandarban
+          lineTo(toMapX(820f), toMapY(1150f))  // Cox's Bazar / Saint Martin
+          lineTo(toMapX(540f), toMapY(1080f))
+          lineTo(toMapX(140f), toMapY(1090f))  // Kuakata
+          lineTo(toMapX(-360f), toMapY(1090f)) // Sundarbans
+          lineTo(toMapX(-530f), toMapY(20f))   // Rajshahi West
           close()
         }
         drawPath(bdPath, color = Color(0xFF1A4331))
         drawPath(bdPath, color = BanglaEmerald.copy(alpha = 0.7f), style = Stroke(width = 2f))
 
-        // Padma River line
+        // Padma & Surma Rivers
         drawLine(
-          color = Color(0xFF2196F3).copy(alpha = 0.6f),
-          start = Offset(w * 0.06f, toMapY(290f)),
-          end = Offset(toMapX(175f), toMapY(290f)),
+          color = Color(0xFF2196F3).copy(alpha = 0.65f),
+          start = Offset(toMapX(-520f), toMapY(495f)),
+          end = Offset(toMapX(260f), toMapY(495f)),
           strokeWidth = 5f,
         )
-        // Surma River line (Sylhet)
         drawLine(
           color = Color(0xFF2196F3).copy(alpha = 0.5f),
-          start = Offset(toMapX(180f), toMapY(-31f)),
-          end = Offset(toMapX(340f), toMapY(-31f)),
-          strokeWidth = 3f,
+          start = Offset(toMapX(310f), toMapY(-68f)),
+          end = Offset(toMapX(620f), toMapY(-68f)),
+          strokeWidth = 2.5f,
         )
+
+        // Real Highway Network Lines
+        for (r in BanglaWorldCatalog.roadNetwork) {
+          drawLine(
+            color = Color(0x66D1D5DB),
+            start = Offset(toMapX(if (r.alongZ) r.cx else r.minX), toMapY(if (r.alongZ) r.minZ else r.cz)),
+            end = Offset(toMapX(if (r.alongZ) r.cx else r.maxX), toMapY(if (r.alongZ) r.maxZ else r.cz)),
+            strokeWidth = 1.4f,
+          )
+        }
+        for (b in BanglaWorldCatalog.bridgeSpans) {
+          drawLine(
+            color = BanglaGold.copy(alpha = 0.7f),
+            start = Offset(toMapX(if (b.alongZ) b.cx else b.minX), toMapY(if (b.alongZ) b.minZ else b.cz)),
+            end = Offset(toMapX(if (b.alongZ) b.cx else b.maxX), toMapY(if (b.alongZ) b.maxZ else b.cz)),
+            strokeWidth = 1.8f,
+          )
+        }
 
         // Landmarks
         for (lm in BanglaWorldCatalog.landmarks) {
@@ -124,7 +146,7 @@ fun BangladeshMinimap(
           val discovered = state.discoveredLandmarkIds.contains(lm.id)
           drawCircle(
             color = if (discovered) BanglaGold else Color.White.copy(alpha = 0.45f),
-            radius = if (discovered) 3.2f else 2.2f,
+            radius = if (discovered) 2.8f else 1.8f,
             center = Offset(lx, ly),
           )
         }
@@ -132,26 +154,40 @@ fun BangladeshMinimap(
         val px = toMapX(state.playerX)
         val py = toMapY(state.playerZ)
 
+        // Custom GPS Waypoint route
+        if (state.gpsWaypointX != null && state.gpsWaypointZ != null) {
+          val gx = toMapX(state.gpsWaypointX)
+          val gy = toMapY(state.gpsWaypointZ)
+          drawLine(
+            color = Color(0xFF22D3EE).copy(alpha = 0.85f),
+            start = Offset(px, py),
+            end = Offset(gx, gy),
+            strokeWidth = 2.2f,
+            cap = StrokeCap.Round,
+          )
+          drawCircle(color = Color(0xFF22D3EE), radius = 4.8f, center = Offset(gx, gy))
+        }
+
         // Active Mission Target line & marker
         state.activeMission?.let { m ->
           val tx = toMapX(if (!state.missionPickedUp) m.pickupX else m.dropX)
           val ty = toMapY(if (!state.missionPickedUp) m.pickupZ else m.dropZ)
           val targetColor = if (!state.missionPickedUp) Color(0xFF4ADE80) else BanglaCrimson
           drawLine(
-            color = targetColor.copy(alpha = 0.8f),
+            color = targetColor.copy(alpha = 0.85f),
             start = Offset(px, py),
             end = Offset(tx, ty),
             strokeWidth = 2.5f,
             cap = StrokeCap.Round,
           )
-          drawCircle(color = targetColor, radius = 6f, center = Offset(tx, ty))
-          drawCircle(color = Color.White, radius = 2.5f, center = Offset(tx, ty))
+          drawCircle(color = targetColor, radius = 5.5f, center = Offset(tx, ty))
+          drawCircle(color = Color.White, radius = 2.2f, center = Offset(tx, ty))
         }
 
         // Player arrow
         val dirX = sin(state.playerYawRad)
         val dirY = cos(state.playerYawRad)
-        drawCircle(color = Color.White, radius = 5.5f, center = Offset(px, py))
+        drawCircle(color = Color.White, radius = 5.2f, center = Offset(px, py))
         drawLine(
           color = BanglaCrimson,
           start = Offset(px, py),
@@ -161,14 +197,14 @@ fun BangladeshMinimap(
         )
       }
       Text(
-        text = state.currentZone.titleBn,
+        text = "🗺️ ${state.currentZone.titleBn}",
         style = MaterialTheme.typography.labelSmall,
         color = HudTextPrimary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
           .align(Alignment.BottomCenter)
-          .background(Color(0x99000000), RoundedCornerShape(6.dp))
+          .background(Color(0xAA000000), RoundedCornerShape(6.dp))
           .padding(horizontal = 5.dp, vertical = 1.dp),
       )
     }
@@ -468,7 +504,7 @@ fun WelcomeSplashOverlay(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-          text = "ঢাকা থেকে শুরু করুন—রাজশাহী, বগুড়া, রংপুর, বাগেরহাট, চট্টগ্রাম, সিলেট, বান্দরবান ও কক্সবাজারসহ পুরো বাংলাদেশে রিকশা, সাইকেল, সিএনজি, মেট্রো ও হেলিকপ্টারে ঘুরে বেড়ান!",
+          text = "ঢাকা থেকে শুরু করুন—ময়মনসিংহ, রাজশাহী, বগুড়া, রংপুর, খুলনা, বরিশাল, কুয়াকাটা, কুমিল্লা, চট্টগ্রাম, সিলেট, বান্দরবান ও কক্সবাজারসহ পুরো বাংলাদেশে ঘুরে বেড়ান!",
           style = MaterialTheme.typography.bodyMedium,
           color = HudTextSecondary,
         )

@@ -2,6 +2,19 @@ package com.example.game
 
 import com.example.BuildConfig
 
+data class RoadSegment(
+  val cx: Float,
+  val cz: Float,
+  val len: Float,
+  val width: Float,
+  val alongZ: Boolean,
+) {
+  val minX: Float get() = if (alongZ) cx - width * 0.5f else cx - len * 0.5f
+  val maxX: Float get() = if (alongZ) cx + width * 0.5f else cx + len * 0.5f
+  val minZ: Float get() = if (alongZ) cz - len * 0.5f else cz - width * 0.5f
+  val maxZ: Float get() = if (alongZ) cz + len * 0.5f else cz + width * 0.5f
+}
+
 enum class VehicleType(
   val titleBn: String,
   val subtitleBn: String,
@@ -15,14 +28,14 @@ enum class VehicleType(
   val isAircraft: Boolean = false,
   val defaultUnlocked: Boolean = false,
 ) {
-  BICYCLE("সাইকেল", "সরু গলি ও ডেলিভারির জন্য সেরা", 18f, 0, 0, false, boardingRadius = 5.5f, collisionRadius = 0.75f, defaultUnlocked = true),
-  RICKSHAW("রিকশা", "টুং-টাং বেল ও যাত্রী বহনের জন্য", 15f, 0, 0, false, boardingRadius = 5.8f, collisionRadius = 1.05f, defaultUnlocked = true),
-  CNG("সিএনজি অটো", "সবুজ রঙের দ্রুতগতির ঢাকা অটো", 28f, 600, 0, true, boardingRadius = 6.0f, collisionRadius = 1.25f),
-  CAR("প্রাইভেট কার", "মসৃণ ও দ্রুত হাইওয়ে ড্রাইভিং", 38f, 1500, 0, true, boardingRadius = 6.2f, collisionRadius = 1.65f),
-  BUS("সিটি বাস", "ঢাকার লাল-সবুজ যাত্রীবাহী বাস", 26f, 2200, 0, true, boardingRadius = 8.5f, collisionRadius = 2.35f),
-  BOAT("স্পিডবোট", "বুড়িগঙ্গা, পদ্মা ও সমুদ্রের জন্য", 32f, 2000, 0, true, boardingRadius = 9.5f, collisionRadius = 1.75f, isWatercraft = true),
-  HELICOPTER("হেলিকপ্টার", "পাহাড় ও শহরের ওপর দিয়ে উড়ুন", 42f, 4500, 20, true, boardingRadius = 9.5f, collisionRadius = 1.9f, isAircraft = true),
-  PLANE("ছোট প্লেন", "রানওয়ে থেকে আকাশপথে ভ্রমণ", 56f, 6500, 35, true, boardingRadius = 10.5f, collisionRadius = 2.2f, isAircraft = true),
+  BICYCLE("সাইকেল", "সরু গলি ও ডেলিভারির জন্য সেরা", 21f, 0, 0, false, boardingRadius = 5.5f, collisionRadius = 0.75f, defaultUnlocked = true),
+  RICKSHAW("রিকশা", "টুং-টাং বেল ও যাত্রী বহনের জন্য", 18f, 0, 0, false, boardingRadius = 5.8f, collisionRadius = 1.05f, defaultUnlocked = true),
+  CNG("সিএনজি অটো", "সবুজ রঙের দ্রুতগতির ঢাকা অটো", 35f, 600, 0, true, boardingRadius = 6.0f, collisionRadius = 1.25f),
+  CAR("প্রাইভেট কার", "মসৃণ ও দ্রুত হাইওয়ে ড্রাইভিং", 48f, 1500, 0, true, boardingRadius = 6.2f, collisionRadius = 1.65f),
+  BUS("সিটি বাস", "ঢাকার লাল-সবুজ যাত্রীবাহী বাস", 34f, 2200, 0, true, boardingRadius = 8.5f, collisionRadius = 2.35f),
+  BOAT("স্পিডবোট", "বুড়িগঙ্গা, পদ্মা ও সমুদ্রের জন্য", 40f, 2000, 0, true, boardingRadius = 9.5f, collisionRadius = 1.75f, isWatercraft = true),
+  HELICOPTER("হেলিকপ্টার", "পাহাড় ও শহরের ওপর দিয়ে উড়ুন", 56f, 4500, 20, true, boardingRadius = 9.5f, collisionRadius = 1.9f, isAircraft = true),
+  PLANE("ছোট প্লেন", "রানওয়ে থেকে আকাশপথে ভ্রমণ", 76f, 6500, 35, true, boardingRadius = 10.5f, collisionRadius = 2.2f, isAircraft = true),
 }
 
 enum class OutfitType(
@@ -51,11 +64,11 @@ enum class WorldZone(
   val accentHex: Long,
 ) {
   DHAKA("ঢাকা মহানগরী", "সংসদ ভবন, আহসান মঞ্জিল, লালবাগ, মেট্রো ও বিমানবন্দর", 0, 0, 0f, 16f, 0xFF008751),
-  NORTH_BENGAL("উত্তরবঙ্গ (রাজশাহী-বগুড়া-রংপুর)", "পুঠিয়া রাজবাড়ি, আমবাগান, মহাস্থানগড় ও তাজহাট রাজবাড়ি", 900, 1, -245f, -5f, 0xFFE65100),
-  SYLHET("সিলেট ও চা বাগান", "কীন ব্রিজ, সুরমা নদী, মালনীছড়া চা বাগান ও জাফলং", 1300, 2, 235f, -58f, 0xFF558B2F),
-  PADMA_SUNDARBANS("পদ্মা, খুলনা ও সুন্দরবন", "বিশাল পদ্মা সেতু, খুলনা, ষাট গম্বুজ মসজিদ ও ম্যানগ্রোভ", 1700, 2, 0f, 152f, 0xFF1B8A8F),
-  BANDARBAN_SYLHET("চট্টগ্রাম ও বান্দরবান", "কর্ণফুলী বন্দর শহর ও বান্দরবান নীলগিরি পাহাড়", 2200, 3, 245f, 185f, 0xFF2E7D32),
-  COXS_BAZAR("কক্সবাজার ও সেন্টমার্টিন", "মেরিন ড্রাইভ, দীর্ঘ সমুদ্র সৈকত ও প্রবাল দ্বীপ", 3000, 4, 280f, 425f, 0xFFF4B400),
+  NORTH_BENGAL("উত্তরবঙ্গ ও ময়মনসিংহ", "শশী লজ, পুঠিয়া রাজবাড়ি, মহাস্থানগড় ও তাজহাট রাজবাড়ি", 900, 1, -460f, -20f, 0xFFE65100),
+  SYLHET("সিলেট ও চা বাগান", "কীন ব্রিজ, সুরমা নদী, মালনীছড়া চা বাগান ও জাফলং", 1300, 2, 440f, -110f, 0xFF558B2F),
+  PADMA_SUNDARBANS("পদ্মা, খুলনা, বরিশাল ও সুন্দরবন", "বিশাল পদ্মা সেতু, ষাট গম্বুজ, কুয়াকাটা ও ম্যানগ্রোভ", 1700, 2, 0f, 260f, 0xFF1B8A8F),
+  BANDARBAN_SYLHET("কুমিল্লা, চট্টগ্রাম ও বান্দরবান", "ময়নামতি, কর্ণফুলী বন্দর শহর ও বান্দরবান নীলগিরি পাহাড়", 2200, 3, 460f, 310f, 0xFF2E7D32),
+  COXS_BAZAR("কক্সবাজার ও সেন্টমার্টিন", "মেরিন ড্রাইভ, দীর্ঘ সমুদ্র সৈকত ও প্রবাল দ্বীপ", 3000, 4, 580f, 820f, 0xFFF4B400),
 }
 
 data class PropertyDefinition(
@@ -85,7 +98,7 @@ data class LandmarkInfo(
   val zone: WorldZone,
   val x: Float,
   val z: Float,
-  val radius: Float = 26f,
+  val radius: Float = 32f,
   val colorHex: Long,
 )
 
@@ -170,6 +183,11 @@ data class GameUiState(
   val nearFuelPump: Boolean = false,
   val ridingMetro: Boolean = false,
   val nearMetroStation: Boolean = false,
+  val gpsWaypointX: Float? = null,
+  val gpsWaypointZ: Float? = null,
+  val gpsWaypointLabel: String? = null,
+  val wantedStars: Int = 0,
+  val wantedCooldownSec: Int = 0,
   val unlockedVehicles: Set<VehicleType> = setOf(VehicleType.BICYCLE, VehicleType.RICKSHAW),
   val unlockedOutfits: Set<OutfitType> = setOf(OutfitType.CASUAL),
   val equippedOutfit: OutfitType = OutfitType.CASUAL,
@@ -202,6 +220,64 @@ data class GameUiState(
 }
 
 object BanglaWorldCatalog {
+  const val WORLD_MIN_X = -680f
+  const val WORLD_MAX_X = 900f
+  const val WORLD_MIN_Z = -740f
+  const val WORLD_MAX_Z = 1200f
+
+  val roadNetwork = listOf(
+    // Dhaka North-South Central Spine (North of Sangsad & South of Sangsad -> Buriganga)
+    RoadSegment(0f, -422.5f, 555f, 11f, alongZ = true),   // x=0, z=-700..-145 (Rangpur/Mymensingh -> Dhaka North)
+    RoadSegment(0f, 92.5f, 225f, 11f, alongZ = true),     // x=0, z=-20..205 (Manik Mia -> Buriganga)
+    RoadSegment(-76f, -70f, 170f, 9f, alongZ = true),     // x=-76, z=-155..15 (West Sangsad Bypass)
+    RoadSegment(-10f, -150f, 310f, 9.5f, alongZ = false), // z=-150, x=-165..145 (Uttara-Airport-Banani Blvd)
+    // Grand East-West Highway (Rajshahi <-> Dhaka <-> Hatirjheel <-> Sylhet)
+    RoadSegment(-198f, -20f, 524f, 10f, alongZ = false),  // z=-20, x=-460..64
+    RoadSegment(320f, -20f, 248f, 10f, alongZ = false),   // z=-20, x=196..444
+    // Hatirjheel South Connector
+    RoadSegment(32f, 20f, 68f, 9f, alongZ = false),       // z=20, x=-2..66
+    RoadSegment(210f, 20f, 28f, 9f, alongZ = false),      // z=20, x=196..224
+    // Dhaka Inner Avenues & Sadarghat / Chattogram Highways
+    RoadSegment(160f, 85f, 610f, 9.5f, alongZ = false),   // z=85, x=-145..465 (Lalbagh-DU-Cumilla-Ctg Hwy)
+    RoadSegment(-40f, 148f, 220f, 9f, alongZ = false),    // z=148, x=-150..70 (Sadarghat Blvd)
+    RoadSegment(-145f, -25f, 360f, 9f, alongZ = true),    // x=-145, z=-205..155 (Mirpur-Lalbagh West Ave)
+    RoadSegment(215f, -15f, 350f, 9f, alongZ = true),     // x=215, z=-190..160 (Gulshan-Motijheel East Ave)
+    // Mymensingh Spur
+    RoadSegment(-26f, -370f, 56f, 8.5f, alongZ = false),  // z=-370, x=-54..2
+    // North Bengal Loop (Rajshahi -> Bogura -> Rangpur)
+    RoadSegment(-460f, -170f, 310f, 9.5f, alongZ = true), // x=-460, z=-325..-15
+    RoadSegment(-310f, -320f, 310f, 9.5f, alongZ = false),// z=-320, x=-465..-155
+    RoadSegment(-160f, -450f, 270f, 9.5f, alongZ = true), // x=-160, z=-585..-315
+    RoadSegment(-80f, -575f, 170f, 9.5f, alongZ = false), // z=-575, x=-165..5
+    // Sylhet Division Roads
+    RoadSegment(440f, -115f, 195f, 9.5f, alongZ = true),  // x=440, z=-212..-18 (Keane Bridge North/South)
+    RoadSegment(510f, -210f, 150f, 8.5f, alongZ = false), // z=-210, x=435..585 (Tea Gardens Road)
+    RoadSegment(580f, -295f, 175f, 8.5f, alongZ = true),  // x=580, z=-382..-207 (Jaflong Road)
+    // Buriganga -> Mawa -> Padma Bridge -> South Division Highways
+    RoadSegment(0f, 262.5f, 27f, 11.5f, alongZ = true),   // z=249..276
+    RoadSegment(0f, 770f, 112f, 11f, alongZ = true),      // z=714..826
+    RoadSegment(-120f, 820f, 480f, 10f, alongZ = false),  // z=820, x=-360..120 (Bagerhat-Khulna-Barishal Hwy)
+    RoadSegment(-290f, 925f, 215f, 8.5f, alongZ = true),  // x=-290, z=818..1032 (Sundarbans Road)
+    RoadSegment(100f, 935f, 235f, 9f, alongZ = true),     // x=100, z=818..1052 (Barishal-Kuakata Road)
+    // Cumilla, Chattogram, Bandarban & Cox's Bazar Marine Drive
+    RoadSegment(310f, 135f, 105f, 8.5f, alongZ = true),   // x=310, z=82..187 (Cumilla Spur)
+    RoadSegment(460f, 235f, 305f, 10f, alongZ = true),    // x=460, z=82..387 (Ctg North of Karnaphuli)
+    RoadSegment(460f, 572.5f, 260f, 10f, alongZ = true),  // x=460, z=442..702 (Ctg South -> Cox's Junction)
+    RoadSegment(520f, 700f, 130f, 9.5f, alongZ = false),  // z=700, x=455..585 (Cox's Bazar Connector)
+    RoadSegment(580f, 870f, 345f, 9.5f, alongZ = true),   // x=580, z=697..1042 (Marine Drive)
+  )
+
+  // Elevated / sloped bridge segments included on the map
+  val bridgeSpans = listOf(
+    RoadSegment(0f, 227f, 46f, 11f, alongZ = true),       // Buriganga Bridge (z=204..250)
+    RoadSegment(0f, 495f, 440f, 13f, alongZ = true),      // Padma Bridge (z=275..715)
+    RoadSegment(130f, -20f, 140f, 6.5f, alongZ = false),  // Hatirjheel Bridge 1 (x=60..200)
+    RoadSegment(130f, 20f, 140f, 6.5f, alongZ = false),   // Hatirjheel Bridge 2 (x=60..200)
+    RoadSegment(440f, -68f, 44f, 11f, alongZ = true),     // Sylhet Keane Bridge (z=-90..-46)
+    RoadSegment(460f, 415f, 62f, 11.5f, alongZ = true),   // Karnaphuli Bridge (z=384..446)
+    RoadSegment(580f, 350f, 235f, 7.5f, alongZ = false),  // Bandarban Hill Highway (x=462..698)
+  )
+
   val properties = listOf(
     PropertyDefinition(
       id = "prop_mirpur",
@@ -210,8 +286,8 @@ object BanglaWorldCatalog {
       priceTaka = 1200,
       priceGems = 0,
       rentPerTickTaka = 45,
-      x = -62f,
-      z = -64f,
+      x = -112f,
+      z = -95f,
       zone = WorldZone.DHAKA,
       colorHex = 0xFFE8DFCA,
     ),
@@ -222,8 +298,8 @@ object BanglaWorldCatalog {
       priceTaka = 2600,
       priceGems = 0,
       rentPerTickTaka = 100,
-      x = -46f,
-      z = -28f,
+      x = -105f,
+      z = -46f,
       zone = WorldZone.DHAKA,
       colorHex = 0xFF80CBC4,
     ),
@@ -234,8 +310,8 @@ object BanglaWorldCatalog {
       priceTaka = 5200,
       priceGems = 15,
       rentPerTickTaka = 220,
-      x = 132f,
-      z = -46f,
+      x = 188f,
+      z = -80f,
       zone = WorldZone.DHAKA,
       colorHex = 0xFFFFE0B2,
     ),
@@ -246,8 +322,8 @@ object BanglaWorldCatalog {
       priceTaka = 4200,
       priceGems = 12,
       rentPerTickTaka = 175,
-      x = -215f,
-      z = 4f,
+      x = -428f,
+      z = 12f,
       zone = WorldZone.NORTH_BENGAL,
       colorHex = 0xFFF3EFE6,
     ),
@@ -258,8 +334,8 @@ object BanglaWorldCatalog {
       priceTaka = 6000,
       priceGems = 18,
       rentPerTickTaka = 260,
-      x = 262f,
-      z = -92f,
+      x = 485f,
+      z = -182f,
       zone = WorldZone.SYLHET,
       colorHex = 0xFFC8E6C9,
     ),
@@ -270,8 +346,8 @@ object BanglaWorldCatalog {
       priceTaka = 7500,
       priceGems = 20,
       rentPerTickTaka = 330,
-      x = 342f,
-      z = 172f,
+      x = 678f,
+      z = 330f,
       zone = WorldZone.BANDARBAN_SYLHET,
       colorHex = 0xFFA1887F,
     ),
@@ -282,8 +358,8 @@ object BanglaWorldCatalog {
       priceTaka = 10000,
       priceGems = 30,
       rentPerTickTaka = 460,
-      x = 268f,
-      z = 445f,
+      x = 552f,
+      z = 835f,
       zone = WorldZone.COXS_BAZAR,
       colorHex = 0xFFFFF8E1,
     ),
@@ -300,33 +376,37 @@ object BanglaWorldCatalog {
 
   val landmarks = listOf(
     // Dhaka Metropolis
-    LandmarkInfo("sangsad", "জাতীয় সংসদ ভবন", WorldZone.DHAKA, 0f, -55f, 34f, 0xFFDCDAD5),
-    LandmarkInfo("hatirjheel", "হাতিরঝিল লেক ও ব্রিজ", WorldZone.DHAKA, 82f, -15f, 32f, 0xFFF4B400),
-    LandmarkInfo("metro_farmgate", "ফার্মগেট মেট্রো স্টেশন", WorldZone.DHAKA, -34f, -5f, 18f, 0xFF008751),
-    LandmarkInfo("shaheed_minar", "কেন্দ্রীয় শহীদ মিনার", WorldZone.DHAKA, 42f, 52f, 22f, 0xFFD92B3A),
-    LandmarkInfo("curzon_hall", "কার্জন হল (ঢাবি)", WorldZone.DHAKA, 84f, 86f, 28f, 0xFF8E2E2B),
-    LandmarkInfo("lalbagh", "লালবাগ কেল্লা", WorldZone.DHAKA, -84f, 68f, 32f, 0xFFA44A3F),
-    LandmarkInfo("ahsan_manzil", "আহসান মঞ্জিল ও সদরঘাট", WorldZone.DHAKA, -28f, 118f, 32f, 0xFFD86C70),
-    LandmarkInfo("airport", "শাহজালাল আন্তর্জাতিক বিমানবন্দর", WorldZone.DHAKA, -82f, -145f, 38f, 0xFF90A4AE),
-    // North Bengal (West & North)
-    LandmarkInfo("rajshahi_puthia", "রাজশাহী পুঠিয়া রাজবাড়ি ও শহর", WorldZone.NORTH_BENGAL, -245f, -25f, 32f, 0xFFF3EFE6),
-    LandmarkInfo("bogura_mahasthan", "বগুড়া মহাস্থানগড়", WorldZone.NORTH_BENGAL, -175f, -200f, 32f, 0xFF9E4738),
-    LandmarkInfo("rangpur_tajhat", "রংপুর তাজহাট রাজবাড়ি", WorldZone.NORTH_BENGAL, -45f, -275f, 32f, 0xFFF7F8FA),
+    LandmarkInfo("sangsad", "জাতীয় সংসদ ভবন", WorldZone.DHAKA, 0f, -80f, 38f, 0xFFDCDAD5),
+    LandmarkInfo("hatirjheel", "হাতিরঝিল লেক ও ব্রিজ", WorldZone.DHAKA, 130f, 0f, 38f, 0xFFF4B400),
+    LandmarkInfo("metro_farmgate", "ফার্মগেট মেট্রো স্টেশন", WorldZone.DHAKA, -46f, 25f, 22f, 0xFF008751),
+    LandmarkInfo("shaheed_minar", "কেন্দ্রীয় শহীদ মিনার", WorldZone.DHAKA, 65f, 58f, 24f, 0xFFD92B3A),
+    LandmarkInfo("curzon_hall", "কার্জন হল (ঢাবি)", WorldZone.DHAKA, 125f, 118f, 30f, 0xFF8E2E2B),
+    LandmarkInfo("lalbagh", "লালবাগ কেল্লা", WorldZone.DHAKA, -110f, 48f, 34f, 0xFFA44A3F),
+    LandmarkInfo("ahsan_manzil", "আহসান মঞ্জিল ও সদরঘাট", WorldZone.DHAKA, -55f, 182f, 34f, 0xFFD86C70),
+    LandmarkInfo("airport", "শাহজালাল আন্তর্জাতিক বিমানবন্দর", WorldZone.DHAKA, -195f, -215f, 44f, 0xFF90A4AE),
+    // North Bengal & Mymensingh
+    LandmarkInfo("mymensingh_shashi", "ময়মনসিংহ শশী লজ", WorldZone.NORTH_BENGAL, -68f, -395f, 32f, 0xFFE91E63),
+    LandmarkInfo("rajshahi_puthia", "রাজশাহী পুঠিয়া রাজবাড়ি", WorldZone.NORTH_BENGAL, -498f, -55f, 34f, 0xFFF3EFE6),
+    LandmarkInfo("bogura_mahasthan", "বগুড়া মহাস্থানগড়", WorldZone.NORTH_BENGAL, -340f, -368f, 34f, 0xFF9E4738),
+    LandmarkInfo("rangpur_tajhat", "রংপুর তাজহাট রাজবাড়ি", WorldZone.NORTH_BENGAL, -110f, -618f, 34f, 0xFFF7F8FA),
     // North-East: Sylhet Division
-    LandmarkInfo("sylhet_keane", "সিলেট কীন ব্রিজ ও সুরমা", WorldZone.SYLHET, 235f, -35f, 28f, 0xFF78909C),
-    LandmarkInfo("sylhet_tea", "মালনীছড়া ও শ্রীমঙ্গল চা বাগান", WorldZone.SYLHET, 295f, -110f, 34f, 0xFF689F38),
-    LandmarkInfo("sylhet_jaflong", "জাফলং পাহাড় ও ঝর্ণা", WorldZone.SYLHET, 325f, -185f, 32f, 0xFF26C6DA),
-    // South: Padma Bridge, Khulna, Bagerhat & Sundarbans
-    LandmarkInfo("padma_bridge", "পদ্মা বহুমুখী সেতু", WorldZone.PADMA_SUNDARBANS, 0f, 290f, 45f, 0xFF607D8B),
-    LandmarkInfo("khulna_city", "খুলনা মহানগর ও রূপসা", WorldZone.PADMA_SUNDARBANS, -90f, 445f, 30f, 0xFF4CAF50),
-    LandmarkInfo("shat_gambuj", "বাগেরহাট ষাট গম্বুজ মসজিদ", WorldZone.PADMA_SUNDARBANS, -165f, 455f, 32f, 0xFFA64B3C),
-    LandmarkInfo("sundarbans", "সুন্দরবন ম্যানগ্রোভ অরণ্য", WorldZone.PADMA_SUNDARBANS, -145f, 535f, 34f, 0xFF1B5E20),
-    // South-East: Chattogram & Bandarban
-    LandmarkInfo("chattogram_port", "চট্টগ্রাম বন্দর ও বাণিজ্যিক শহর", WorldZone.BANDARBAN_SYLHET, 245f, 195f, 36f, 0xFFF4B400),
-    LandmarkInfo("nilgiri", "বান্দরবান নীলগিরি চূড়া", WorldZone.BANDARBAN_SYLHET, 385f, 185f, 34f, 0xFF4CAF50),
+    LandmarkInfo("sylhet_keane", "সিলেট কীন ব্রিজ ও সুরমা", WorldZone.SYLHET, 440f, -68f, 32f, 0xFF78909C),
+    LandmarkInfo("sylhet_tea", "মালনীছড়া ও শ্রীমঙ্গল চা বাগান", WorldZone.SYLHET, 520f, -245f, 38f, 0xFF689F38),
+    LandmarkInfo("sylhet_jaflong", "জাফলং পাহাড় ও ঝর্ণা", WorldZone.SYLHET, 630f, -405f, 36f, 0xFF26C6DA),
+    // South: Padma Bridge, Khulna, Bagerhat, Barishal, Kuakata & Sundarbans
+    LandmarkInfo("padma_bridge", "পদ্মা বহুমুখী সেতু", WorldZone.PADMA_SUNDARBANS, 0f, 495f, 55f, 0xFF607D8B),
+    LandmarkInfo("khulna_city", "খুলনা মহানগর ও রূপসা", WorldZone.PADMA_SUNDARBANS, -170f, 820f, 34f, 0xFF4CAF50),
+    LandmarkInfo("shat_gambuj", "বাগেরহাট ষাট গম্বুজ মসজিদ", WorldZone.PADMA_SUNDARBANS, -345f, 868f, 34f, 0xFFA64B3C),
+    LandmarkInfo("sundarbans", "সুন্দরবন ম্যানগ্রোভ অরণ্য", WorldZone.PADMA_SUNDARBANS, -290f, 1055f, 38f, 0xFF1B5E20),
+    LandmarkInfo("barishal_riverfront", "বরিশাল কীর্তনখোলা ও ভাসমান বাজার", WorldZone.PADMA_SUNDARBANS, 100f, 820f, 34f, 0xFF00ACC1),
+    LandmarkInfo("kuakata_beach", "কুয়াকাটা সমুদ্র সৈকত (সাগরকন্যা)", WorldZone.PADMA_SUNDARBANS, 105f, 1075f, 38f, 0xFFFFB74D),
+    // South-East: Cumilla, Chattogram & Bandarban
+    LandmarkInfo("cumilla_mainamati", "কুমিল্লা ময়নামতি শালবন বিহার", WorldZone.BANDARBAN_SYLHET, 355f, 165f, 34f, 0xFFD84315),
+    LandmarkInfo("chattogram_port", "চট্টগ্রাম বন্দর ও বাণিজ্যিক শহর", WorldZone.BANDARBAN_SYLHET, 435f, 330f, 40f, 0xFFF4B400),
+    LandmarkInfo("nilgiri", "বান্দরবান নীলগিরি চূড়া", WorldZone.BANDARBAN_SYLHET, 728f, 350f, 38f, 0xFF4CAF50),
     // Far South-East Coast: Cox's Bazar & Saint Martin
-    LandmarkInfo("coxs_bazar", "কক্সবাজার সমুদ্র সৈকত", WorldZone.COXS_BAZAR, 295f, 445f, 42f, 0xFF0288D1),
-    LandmarkInfo("saint_martin", "সেন্টমার্টিন প্রবাল দ্বীপ", WorldZone.COXS_BAZAR, 405f, 545f, 30f, 0xFF00ACC1),
+    LandmarkInfo("coxs_bazar", "কক্সবাজার সমুদ্র সৈকত", WorldZone.COXS_BAZAR, 610f, 880f, 48f, 0xFF0288D1),
+    LandmarkInfo("saint_martin", "সেন্টমার্টিন প্রবাল দ্বীপ", WorldZone.COXS_BAZAR, 790f, 1110f, 34f, 0xFF00ACC1),
   )
 
   val missions = listOf(
@@ -335,36 +415,36 @@ object BanglaWorldCatalog {
       titleBn = "রিকশায় শহর ভ্রমণ",
       descriptionBn = "জাতীয় সংসদ ভবন সাউথ প্লাজা থেকে যাত্রী তুলে কেন্দ্রীয় শহীদ মিনারে পৌঁছে দিন।",
       requiredVehicle = VehicleType.RICKSHAW,
-      pickupX = 0f, pickupZ = -15f,
-      dropX = 42f, dropZ = 52f,
+      pickupX = 0f, pickupZ = -20f,
+      dropX = 65f, dropZ = 75f,
       rewardTaka = 450,
       rewardCoins = 30,
       rewardGems = 2,
-      timeLimitSec = 110,
+      timeLimitSec = 120,
     ),
     MissionDefinition(
       id = "m_cycle_delivery",
       titleBn = "সাইকেল বিরিয়ানি ডেলিভারি",
       descriptionBn = "হাতিরঝিল থেকে পুরান ঢাকার আহসান মঞ্জিলে দ্রুত গরম বিরিয়ানি ডেলিভারি দিন।",
       requiredVehicle = VehicleType.BICYCLE,
-      pickupX = 65f, pickupZ = -15f,
-      dropX = -28f, dropZ = 104f,
+      pickupX = 52f, pickupZ = -20f,
+      dropX = -55f, dropZ = 152f,
       rewardTaka = 600,
       rewardCoins = 40,
       rewardGems = 3,
-      timeLimitSec = 115,
+      timeLimitSec = 125,
     ),
     MissionDefinition(
       id = "m_rain_rickshaw",
       titleBn = "হঠাৎ বর্ষা চ্যালেঞ্জ",
       descriptionBn = "বৃষ্টি নেমেছে! লালবাগ কেল্লার গেট থেকে যাত্রী নিয়ে কার্জন হলে পৌঁছে দিন।",
       requiredVehicle = VehicleType.RICKSHAW,
-      pickupX = -52f, pickupZ = 68f,
-      dropX = 84f, dropZ = 70f,
+      pickupX = -72f, pickupZ = 85f,
+      dropX = 125f, dropZ = 95f,
       rewardTaka = 850,
       rewardCoins = 50,
       rewardGems = 4,
-      timeLimitSec = 125,
+      timeLimitSec = 135,
       forceRain = true,
     ),
     MissionDefinition(
@@ -372,37 +452,37 @@ object BanglaWorldCatalog {
       titleBn = "সিএনজি এয়ারপোর্ট এক্সপ্রেস",
       descriptionBn = "ফার্মগেট মেট্রো স্টেশন থেকে যাত্রী নিয়ে শাহজালাল বিমানবন্দরে যান।",
       requiredVehicle = VehicleType.CNG,
-      pickupX = -30f, pickupZ = -5f,
-      dropX = -75f, dropZ = -125f,
+      pickupX = -32f, pickupZ = 25f,
+      dropX = -155f, dropZ = -165f,
       rewardTaka = 950,
       rewardCoins = 55,
       rewardGems = 4,
-      timeLimitSec = 110,
+      timeLimitSec = 125,
     ),
     MissionDefinition(
       id = "m_rajshahi_mango",
       titleBn = "রাজশাহী আম ও রেশম ডেলিভারি",
       descriptionBn = "রাজশাহী পুঠিয়া থেকে তাজা আম নিয়ে বগুড়া মহাস্থানগড়ে পৌঁছে দিন।",
       requiredVehicle = null,
-      pickupX = -245f, pickupZ = -5f,
-      dropX = -175f, dropZ = -180f,
+      pickupX = -460f, pickupZ = -48f,
+      dropX = -340f, dropZ = -328f,
       rewardTaka = 1250,
       rewardCoins = 65,
       rewardGems = 5,
-      timeLimitSec = 145,
+      timeLimitSec = 165,
       zone = WorldZone.NORTH_BENGAL,
     ),
     MissionDefinition(
       id = "m_rangpur_palace",
-      titleBn = "রংপুর তাজহাট হেরিটেজ ট্যুর",
-      descriptionBn = "বগুড়া মহাস্থানগড় থেকে পর্যটকদের নিয়ে রংপুরের তাজহাট রাজবাড়িতে যান।",
+      titleBn = "রংপুর ও ময়মনসিংহ হেরিটেজ ট্যুর",
+      descriptionBn = "বগুড়া মহাস্থানগড় থেকে রংপুর তাজহাট রাজবাড়ি হয়ে ময়মনসিংহ পথে এগিয়ে যান।",
       requiredVehicle = null,
-      pickupX = -175f, pickupZ = -180f,
-      dropX = -45f, dropZ = -255f,
+      pickupX = -340f, pickupZ = -328f,
+      dropX = -110f, dropZ = -582f,
       rewardTaka = 1400,
       rewardCoins = 75,
       rewardGems = 5,
-      timeLimitSec = 135,
+      timeLimitSec = 160,
       zone = WorldZone.NORTH_BENGAL,
     ),
     MissionDefinition(
@@ -410,12 +490,12 @@ object BanglaWorldCatalog {
       titleBn = "সিলেট চা বাগান ও জাফলং যাত্রা",
       descriptionBn = "কীন ব্রিজের কাছ থেকে চা-পাতা ও পর্যটক নিয়ে জাফলং পাহাড়ে পৌঁছে দিন।",
       requiredVehicle = null,
-      pickupX = 235f, pickupZ = -55f,
-      dropX = 325f, dropZ = -180f,
+      pickupX = 440f, pickupZ = -105f,
+      dropX = 580f, dropZ = -375f,
       rewardTaka = 1550,
       rewardCoins = 80,
       rewardGems = 6,
-      timeLimitSec = 135,
+      timeLimitSec = 155,
       zone = WorldZone.SYLHET,
     ),
     MissionDefinition(
@@ -423,38 +503,38 @@ object BanglaWorldCatalog {
       titleBn = "পদ্মা সেতু ও ষাট গম্বুজ যাত্রা",
       descriptionBn = "মাওয়া প্রান্ত থেকে বিশাল পদ্মা সেতু পেরিয়ে বাগেরহাট ষাট গম্বুজ মসজিদে যান।",
       requiredVehicle = null,
-      pickupX = 0f, pickupZ = 155f,
-      dropX = -165f, dropZ = 436f,
+      pickupX = 0f, pickupZ = 262f,
+      dropX = -345f, dropZ = 828f,
       rewardTaka = 1750,
       rewardCoins = 95,
       rewardGems = 7,
-      timeLimitSec = 185,
+      timeLimitSec = 220,
       zone = WorldZone.PADMA_SUNDARBANS,
     ),
     MissionDefinition(
       id = "m_boat_river",
       titleBn = "পদ্মা স্পিডবোট অভিযান",
-      descriptionBn = "পদ্মা নদী থেকে স্পিডবোটে খুলনা-সুন্দরবন নদীপথে পৌঁছান।",
+      descriptionBn = "পদ্মা নদী থেকে স্পিডবোটে খুলনা-বরিশাল নদীপথে পৌঁছান।",
       requiredVehicle = VehicleType.BOAT,
-      pickupX = -45f, pickupZ = 285f,
-      dropX = -140f, dropZ = 510f,
+      pickupX = -85f, pickupZ = 480f,
+      dropX = -210f, dropZ = 620f,
       rewardTaka = 1900,
       rewardCoins = 100,
       rewardGems = 7,
-      timeLimitSec = 155,
+      timeLimitSec = 165,
       zone = WorldZone.PADMA_SUNDARBANS,
     ),
     MissionDefinition(
       id = "m_ctg_port",
-      titleBn = "চট্টগ্রাম বন্দর থেকে বান্দরবান",
+      titleBn = "কুমিল্লা–চট্টগ্রাম–বান্দরবান হাইওয়ে",
       descriptionBn = "চট্টগ্রাম বন্দর থেকে জরুরি পণ্য নিয়ে নীলগিরির পাহাড়ি পথে উঠুন।",
       requiredVehicle = null,
-      pickupX = 245f, pickupZ = 185f,
-      dropX = 385f, dropZ = 185f,
+      pickupX = 460f, pickupZ = 330f,
+      dropX = 696f, dropZ = 350f,
       rewardTaka = 2200,
       rewardCoins = 115,
       rewardGems = 8,
-      timeLimitSec = 150,
+      timeLimitSec = 165,
       zone = WorldZone.BANDARBAN_SYLHET,
     ),
     MissionDefinition(
@@ -462,12 +542,12 @@ object BanglaWorldCatalog {
       titleBn = "বিমানবন্দর–নীলগিরি হেলিকপ্টার রেসকিউ",
       descriptionBn = "ঢাকা বিমানবন্দর থেকে হেলিকপ্টারে বান্দরবান নীলগিরির চূড়ায় ত্রাণ দিন।",
       requiredVehicle = VehicleType.HELICOPTER,
-      pickupX = -82f, pickupZ = -145f,
-      dropX = 385f, dropZ = 185f,
+      pickupX = -195f, pickupZ = -215f,
+      dropX = 728f, dropZ = 350f,
       rewardTaka = 2600,
       rewardCoins = 135,
       rewardGems = 10,
-      timeLimitSec = 175,
+      timeLimitSec = 210,
       zone = WorldZone.BANDARBAN_SYLHET,
     ),
     MissionDefinition(
@@ -475,12 +555,12 @@ object BanglaWorldCatalog {
       titleBn = "কক্সবাজার–সেন্টমার্টিন অভিযান",
       descriptionBn = "কক্সবাজার সমুদ্র সৈকত থেকে স্পিডবোট বা হেলিকপ্টারে সেন্টমার্টিন দ্বীপে যান।",
       requiredVehicle = null,
-      pickupX = 285f, pickupZ = 445f,
-      dropX = 405f, dropZ = 545f,
+      pickupX = 595f, pickupZ = 880f,
+      dropX = 790f, dropZ = 1110f,
       rewardTaka = 3200,
       rewardCoins = 160,
       rewardGems = 12,
-      timeLimitSec = 160,
+      timeLimitSec = 185,
       zone = WorldZone.COXS_BAZAR,
     ),
   )

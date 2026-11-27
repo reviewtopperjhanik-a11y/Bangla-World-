@@ -3,6 +3,7 @@ package com.example.engine
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -15,10 +16,15 @@ data class Aabb2D(
   val maxZ: Float,
   val minY: Float = -10f,
   val maxY: Float = 100f,
+  val blocksRoads: Boolean = true,
 ) {
   fun contains(x: Float, z: Float, pad: Float = 0.6f, y: Float = 0f): Boolean {
     if (y + 1.6f < minY || y > maxY) return false
     return x >= minX - pad && x <= maxX + pad && z >= minZ - pad && z <= maxZ + pad
+  }
+
+  fun overlaps2D(oMinX: Float, oMaxX: Float, oMinZ: Float, oMaxZ: Float): Boolean {
+    return minX < oMaxX && maxX > oMinX && minZ < oMaxZ && maxZ > oMinZ
   }
 
   /**
@@ -43,7 +49,6 @@ data class Aabb2D(
       return true
     }
 
-    // Center is inside the box: push out along nearest edge
     val dLeft = abs(pos.x - (minX - pad))
     val dRight = abs((maxX + pad) - pos.x)
     val dBack = abs(pos.z - (minZ - pad))
@@ -56,6 +61,50 @@ data class Aabb2D(
       else -> pos.z = maxZ + pad
     }
     return true
+  }
+}
+
+class SpatialColliderGrid(
+  private val colliders: List<Aabb2D>,
+  private val cellSize: Float = 48f,
+) {
+  private val cells = HashMap<Long, MutableList<Aabb2D>>(colliders.size * 2)
+
+  init {
+    for (box in colliders) {
+      val x0 = floor(box.minX / cellSize).toInt()
+      val x1 = floor(box.maxX / cellSize).toInt()
+      val z0 = floor(box.minZ / cellSize).toInt()
+      val z1 = floor(box.maxZ / cellSize).toInt()
+      for (cx in x0..x1) {
+        for (cz in z0..z1) {
+          cells.getOrPut(packKey(cx, cz)) { mutableListOf() }.add(box)
+        }
+      }
+    }
+  }
+
+  fun pushOutAll(pos: Vec3, pad: Float): Boolean {
+    val x0 = floor((pos.x - pad) / cellSize).toInt()
+    val x1 = floor((pos.x + pad) / cellSize).toInt()
+    val z0 = floor((pos.z - pad) / cellSize).toInt()
+    val z1 = floor((pos.z + pad) / cellSize).toInt()
+    var hit = false
+    for (cx in x0..x1) {
+      for (cz in z0..z1) {
+        val bucket = cells[packKey(cx, cz)] ?: continue
+        for (i in bucket.indices) {
+          if (bucket[i].pushOut(pos, pad)) {
+            hit = true
+          }
+        }
+      }
+    }
+    return hit
+  }
+
+  private fun packKey(cx: Int, cz: Int): Long {
+    return (cx.toLong() shl 32) xor (cz.toLong() and 0xFFFF_FFFFL)
   }
 }
 
@@ -88,10 +137,6 @@ object Math3D {
     return Pair(x * c + z * s, -x * s + z * c)
   }
 
-  /**
-   * Pushes [mover] out of a stationary circle at (obsX, obsZ) with combined radius.
-   * Returns true if overlap happened.
-   */
   fun pushOutCircle(
     mover: Vec3,
     obsX: Float,
