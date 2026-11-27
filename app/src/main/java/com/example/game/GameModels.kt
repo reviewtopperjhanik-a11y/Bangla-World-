@@ -1,5 +1,7 @@
 package com.example.game
 
+import com.example.BuildConfig
+
 enum class VehicleType(
   val titleBn: String,
   val subtitleBn: String,
@@ -124,11 +126,14 @@ enum class HudModal {
 
 data class UpdateCheckState(
   val isChecking: Boolean = false,
-  val currentVersion: String = "1.0.0",
+  val currentVersion: String = BuildConfig.VERSION_NAME,
   val latestVersion: String? = null,
   val hasUpdate: Boolean = false,
+  val hasDirectApk: Boolean = false,
+  val apkSizeLabel: String = "",
   val releaseNotes: String = "",
   val downloadUrl: String = "",
+  val releasePageUrl: String = "",
   val statusMessage: String = "গিটহাব রিলিজ থেকে নতুন আপডেট চেক করতে বাটনে চাপুন।",
 )
 
@@ -176,7 +181,7 @@ data class GameUiState(
   val missionTimeLeftSec: Int = 0,
   val activeModal: HudModal = HudModal.NONE,
   val toastMessage: String? = null,
-  val githubRepo: String = "bangla-world/bangla-world-apk",
+  val githubRepo: String = BuildConfig.DEFAULT_GITHUB_REPO,
   val updateState: UpdateCheckState = UpdateCheckState(),
 ) {
   val playerRankTitleBn: String

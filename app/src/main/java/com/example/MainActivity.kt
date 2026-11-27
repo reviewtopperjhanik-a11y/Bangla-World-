@@ -336,8 +336,8 @@ fun BanglaWorldScreen(
               )
               HudPillButton(
                 icon = Icons.Default.Settings,
-                label = "সেটিংস",
-                tint = Color.White,
+                label = if (state.updateState.hasUpdate) "আপডেট!" else "সেটিংস",
+                tint = if (state.updateState.hasUpdate) BanglaGold else Color.White,
                 testTag = "open_settings_button",
                 onClick = { viewModel.openModal(HudModal.SETTINGS_UPDATER) },
               )
@@ -414,6 +414,7 @@ fun BanglaWorldScreen(
     // 3. Welcome Splash Overlay
     if (state.showWelcomeOverlay && state.activeModal == HudModal.NONE) {
       WelcomeSplashOverlay(
+        updateState = state.updateState,
         onStartGame = { viewModel.dismissWelcome() },
         onOpenUpdater = { viewModel.openModal(HudModal.SETTINGS_UPDATER) },
       )
@@ -456,6 +457,7 @@ fun BanglaWorldScreen(
         onRepoChange = { viewModel.updateGithubRepo(it) },
         onCheckUpdate = { viewModel.checkForGithubUpdate() },
         onDownloadUpdate = { viewModel.openUpdateDownload() },
+        onOpenReleasePage = { viewModel.openReleasePage() },
         onClose = { viewModel.openModal(HudModal.NONE) },
       )
       HudModal.NONE -> Unit

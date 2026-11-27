@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.game.BanglaWorldCatalog
 import com.example.game.GameUiState
+import com.example.game.UpdateCheckState
 import com.example.ui.theme.BanglaCrimson
 import com.example.ui.theme.BanglaEmerald
 import com.example.ui.theme.BanglaGold
@@ -407,6 +408,7 @@ private fun HoldActionCircleButton(
 
 @Composable
 fun WelcomeSplashOverlay(
+  updateState: UpdateCheckState,
   onStartGame: () -> Unit,
   onOpenUpdater: () -> Unit,
 ) {
@@ -451,7 +453,7 @@ fun WelcomeSplashOverlay(
               color = Color.White,
             )
             Text(
-              text = "মিনি ওপেন ওয়ার্ল্ড বাংলাদেশ • ৩ডি এডিশন",
+              text = "মিনি ওপেন ওয়ার্ল্ড বাংলাদেশ • v${updateState.currentVersion}",
               style = MaterialTheme.typography.bodyMedium,
               color = BanglaGold,
             )
@@ -463,6 +465,23 @@ fun WelcomeSplashOverlay(
           style = MaterialTheme.typography.bodyMedium,
           color = HudTextSecondary,
         )
+        if (updateState.hasUpdate && updateState.latestVersion != null) {
+          Spacer(Modifier.height(10.dp))
+          Surface(
+            onClick = onOpenUpdater,
+            shape = RoundedCornerShape(12.dp),
+            color = BanglaGold.copy(alpha = 0.2f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, BanglaGold),
+          ) {
+            Text(
+              text = "নতুন আপডেট v${updateState.latestVersion} এসেছে! ইনস্টল করতে এখানে চাপুন",
+              style = MaterialTheme.typography.labelMedium,
+              color = BanglaGold,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+          }
+        }
         Spacer(Modifier.height(14.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -480,11 +499,18 @@ fun WelcomeSplashOverlay(
           }
           Button(
             onClick = onOpenUpdater,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F2F28)),
+            colors = ButtonDefaults.buttonColors(
+              containerColor = if (updateState.hasUpdate) BanglaGold else Color(0xFF1F2F28),
+              contentColor = if (updateState.hasUpdate) Color.Black else HudTextPrimary,
+            ),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.weight(1f).height(48.dp).testTag("splash_updater_button"),
           ) {
-            Text("আপডেটার ও সেটিংস", color = HudTextPrimary, maxLines = 1)
+            Text(
+              text = if (updateState.hasUpdate) "আপডেট নিন" else "আপডেটার ও সেটিংস",
+              maxLines = 1,
+              fontWeight = if (updateState.hasUpdate) FontWeight.Bold else FontWeight.Normal,
+            )
           }
         }
       }

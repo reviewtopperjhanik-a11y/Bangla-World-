@@ -1,6 +1,7 @@
 package com.example.game
 
 import android.content.Context
+import com.example.BuildConfig
 
 class GamePersistence(context: Context) {
   private val prefs = context.getSharedPreferences("bangla_world_save_v1", Context.MODE_PRIVATE)
@@ -47,7 +48,13 @@ class GamePersistence(context: Context) {
         ?.let { runCatching { GraphicsQuality.valueOf(it) }.getOrNull() }
         ?: GraphicsQuality.MEDIUM
     val sound = prefs.getBoolean("sound", true)
-    val repo = prefs.getString("github_repo", "bangla-world/bangla-world-apk") ?: "bangla-world/bangla-world-apk"
+    val savedRepo = prefs.getString("github_repo", null).orEmpty().trim()
+    val repo =
+      if (savedRepo.isNotBlank() && savedRepo != "bangla-world/bangla-world-apk") {
+        savedRepo
+      } else {
+        BuildConfig.DEFAULT_GITHUB_REPO
+      }
 
     return SavedProgress(
       taka = taka,

@@ -63,6 +63,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
     syncRendererFromState(_uiState.value)
 
+    if (saved.githubRepo.isNotBlank()) {
+      checkForGithubUpdate(silent = true)
+    }
+
     // Mission timer loop (1s tick)
     viewModelScope.launch {
       while (true) {
@@ -656,25 +660,68 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun checkForGithubUpdate() {
-    val repo = _uiState.value.githubRepo
-    _uiState.update {
-      it.copy(updateState = it.updateState.copy(isChecking = true, statusMessage = "GitHub রিলিজ চেক করা হচ্ছে..."))
+  fun checkForGithubUpdate(silent: Boolean = false) {
+    val rawRepo = _uiState.value.githubRepo
+    val normalized = updater.normalizeRepoSlug(rawRepo)
+    if (normalized.isBlank()) {
+      if (!silent) {
+        _uiState.update {
+          it.copy(
+            updateState = it.updateState.copy(
+              isChecking = false,
+              statusMessage = "আগে আপনার GitHub Repo লিখুন (যেমন: username/bangla-world)।",
+            ),
+          )
+        }
+      }
+      return
+    }
+    if (!silent) {
+      _uiState.update {
+        it.copy(
+          githubRepo = normalized,
+          updateState = it.updateState.copy(isChecking = true, statusMessage = "GitHub রিলিজ চেক করা হচ্ছে..."),
+        )
+      }
     }
     viewModelScope.launch {
-      val result = updater.checkLatestRelease(repo)
-      _uiState.update { it.copy(updateState = result) }
+      val result = updater.checkLatestRelease(normalized)
+      _uiState.update { curr ->
+        if (silent && !result.hasUpdate) {
+          curr
+        } else {
+          curr.copy(
+            githubRepo = normalized,
+            updateState = result,
+            toastMessage = if (silent && result.hasUpdate) {
+              "নতুন আপডেট v${result.latestVersion} পাওয়া গেছে!"
+            } else {
+              curr.toastMessage
+            },
+          )
+        }
+      }
     }
   }
 
   fun openUpdateDownload() {
-    val url = _uiState.value.updateState.downloadUrl
+    openExternalUrl(_uiState.value.updateState.downloadUrl)
+  }
+
+  fun openReleasePage() {
+    val page = _uiState.value.updateState.releasePageUrl.ifBlank { _uiState.value.updateState.downloadUrl }
+    openExternalUrl(page)
+  }
+
+  private fun openExternalUrl(url: String) {
     if (url.isBlank()) return
     runCatching {
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
       getApplication<Application>().startActivity(intent)
+    }.onFailure {
+      _uiState.update { it.copy(toastMessage = "ব্রাউজারে লিংক খোলা যায়নি।") }
     }
   }
 }

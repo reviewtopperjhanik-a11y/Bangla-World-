@@ -485,6 +485,7 @@ fun SettingsAndUpdaterModal(
   onRepoChange: (String) -> Unit,
   onCheckUpdate: () -> Unit,
   onDownloadUpdate: () -> Unit,
+  onOpenReleasePage: () -> Unit,
   onClose: () -> Unit,
 ) {
   ModalContainer(title = "সেটিংস ও GitHub আপডেটার", onClose = onClose) {
@@ -544,7 +545,8 @@ fun SettingsAndUpdaterModal(
               Text("GitHub রিলিজ অটো-আপডেটার", style = MaterialTheme.typography.titleMedium, color = Color.White)
             }
             Text(
-              "বর্তমান ভার্সন: v${state.updateState.currentVersion}",
+              "বর্তমান ভার্সন: v${state.updateState.currentVersion}" +
+                (state.updateState.latestVersion?.let { " • সর্বশেষ: v$it" } ?: ""),
               style = MaterialTheme.typography.labelSmall,
               color = HudTextSecondary,
             )
@@ -552,14 +554,22 @@ fun SettingsAndUpdaterModal(
               value = state.githubRepo,
               onValueChange = onRepoChange,
               label = { Text("GitHub Repo (owner/repo)") },
+              placeholder = { Text("যেমন: yourname/bangla-world") },
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("github_repo_input"),
             )
             Text(state.updateState.statusMessage, style = MaterialTheme.typography.bodyMedium, color = BanglaGold)
             if (state.updateState.releaseNotes.isNotBlank()) {
-              Text(state.updateState.releaseNotes, style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+              Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF101C17)) {
+                Text(
+                  text = state.updateState.releaseNotes,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = HudTextPrimary,
+                  modifier = Modifier.fillMaxWidth().padding(10.dp),
+                )
+              }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               Button(
                 onClick = onCheckUpdate,
                 enabled = !state.updateState.isChecking,
@@ -575,12 +585,25 @@ fun SettingsAndUpdaterModal(
                 Text("আপডেট চেক করুন")
               }
               if (state.updateState.hasUpdate && state.updateState.downloadUrl.isNotBlank()) {
+                val dlLabel = if (state.updateState.apkSizeLabel.isNotBlank()) {
+                  "APK (${state.updateState.apkSizeLabel})"
+                } else {
+                  "ডাউনলোড"
+                }
                 Button(
                   onClick = onDownloadUpdate,
                   colors = ButtonDefaults.buttonColors(containerColor = BanglaGold, contentColor = Color.Black),
                   modifier = Modifier.height(48.dp).testTag("download_update_button"),
                 ) {
-                  Text("ডাউনলোড করুন", fontWeight = FontWeight.Bold)
+                  Text(dlLabel, fontWeight = FontWeight.Bold)
+                }
+              }
+              if (state.updateState.releasePageUrl.isNotBlank()) {
+                OutlinedButton(
+                  onClick = onOpenReleasePage,
+                  modifier = Modifier.height(48.dp).testTag("release_page_button"),
+                ) {
+                  Text("রিলিজ পেজ", color = HudTextPrimary)
                 }
               }
             }

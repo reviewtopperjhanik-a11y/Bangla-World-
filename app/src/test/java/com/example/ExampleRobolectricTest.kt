@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.engine.DhakaWorldBuilder
 import com.example.game.BanglaWorldCatalog
 import com.example.game.GamePersistence
+import com.example.game.GitHubUpdater
 import com.example.game.WorldZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,5 +61,16 @@ class ExampleRobolectricTest {
     assertTrue(ids.contains("shat_gambuj"))
     assertTrue(ids.contains("chattogram_port"))
     assertTrue(ids.contains("saint_martin"))
+  }
+
+  @Test
+  fun `github updater normalizes repo urls and compares versions`() {
+    val updater = GitHubUpdater()
+    assertEquals("alice/bangla-world", updater.normalizeRepoSlug("https://github.com/alice/bangla-world.git"))
+    assertEquals("alice/bangla-world", updater.normalizeRepoSlug("alice/bangla-world/releases"))
+    assertTrue(updater.isNewerVersion("1.0.2", "1.0.0"))
+    assertTrue(updater.isNewerVersion("1.0.10", "1.0.2"))
+    assertFalse(updater.isNewerVersion("1.0.0", "1.0.0"))
+    assertFalse(updater.isNewerVersion("1.0.1", "1.0.2"))
   }
 }
