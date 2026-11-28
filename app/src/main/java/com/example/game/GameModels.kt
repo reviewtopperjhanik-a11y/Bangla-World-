@@ -51,13 +51,16 @@ enum class WeaponType(
   val projectileSpeed: Float,
   val spreadCount: Int = 1,
   val explosiveRadius: Float = 0f,
+  val magSize: Int = 0,
+  val reserveMax: Int = 0,
+  val reloadSec: Float = 1.2f,
   val defaultUnlocked: Boolean = false,
 ) {
   FIST("খালি হাত", "ঘুষি", "কাছ থেকে দ্রুত আঘাত", 30, 0.42f, 3.4f, 0, 0f, defaultUnlocked = true),
-  PISTOL("৯এমএম পিস্তল", "পিস্তল", "হালকা ও দ্রুতগতির হ্যান্ডগান", 45, 0.34f, 46f, 700, 68f),
-  SHOTGUN("শটগান", "শটগান", "কাছ থেকে ৫টি বুলেটের ভয়ংকর ফায়ার", 30, 0.72f, 30f, 1600, 60f, spreadCount = 5),
-  ASSAULT_RIFLE("AK রাইফেল", "রাইফেল", "অটোমেটিক দ্রুতগতির গুলি বর্ষণ", 34, 0.14f, 64f, 3000, 84f),
-  RPG("রকেট লঞ্চার", "রকেট", "পুলিশের গাড়ি ও ট্যাংক বিস্ফোরণে সেরা", 140, 1.35f, 76f, 5800, 48f, explosiveRadius = 7.5f),
+  PISTOL("৯এমএম পিস্তল", "পিস্তল", "হালকা ও দ্রুতগতির হ্যান্ডগান", 45, 0.34f, 46f, 700, 68f, magSize = 12, reserveMax = 84, reloadSec = 1.15f),
+  SHOTGUN("শটগান", "শটগান", "কাছ থেকে ৫টি বুলেটের ভয়ংকর ফায়ার", 30, 0.72f, 30f, 1600, 60f, spreadCount = 5, magSize = 6, reserveMax = 36, reloadSec = 1.55f),
+  ASSAULT_RIFLE("AK রাইফেল", "রাইফেল", "অটোমেটিক দ্রুতগতির গুলি বর্ষণ", 34, 0.14f, 64f, 3000, 84f, magSize = 30, reserveMax = 150, reloadSec = 1.45f),
+  RPG("রকেট লঞ্চার", "রকেট", "পুলিশের গাড়ি ও ট্যাংক বিস্ফোরণে সেরা", 140, 1.35f, 76f, 5800, 48f, explosiveRadius = 7.5f, magSize = 2, reserveMax = 10, reloadSec = 1.85f),
 }
 
 enum class OutfitType(
@@ -129,6 +132,24 @@ data class LandmarkInfo(
   val radius: Float = 32f,
   val colorHex: Long,
   val customPackId: String? = null,
+)
+
+data class RepairGarageInfo(
+  val id: String,
+  val nameBn: String,
+  val x: Float,
+  val z: Float,
+  val zone: WorldZone,
+)
+
+data class HeistSpotInfo(
+  val id: String,
+  val nameBn: String,
+  val x: Float,
+  val z: Float,
+  val rewardTaka: Int,
+  val wantedStars: Int,
+  val zone: WorldZone,
 )
 
 data class MissionDefinition(
@@ -228,6 +249,17 @@ data class GameUiState(
   val isAiming: Boolean = false,
   val hasTargetLock: Boolean = false,
   val lockedTargetLabel: String? = null,
+  val currentAmmoInMag: Int = 0,
+  val currentAmmoReserve: Int = 0,
+  val reloadProgress: Float = 0f,
+  val hitMarkerTicks: Int = 0,
+  val vehicleHp: Float = 0f,
+  val vehicleMaxHp: Float = 0f,
+  val nearRepairGarage: Boolean = false,
+  val nearHeistSpotId: String? = null,
+  val nearHeistSpotName: String? = null,
+  val heistProgress: Float = 0f,
+  val heistCooldownSec: Int = 0,
   val isWasted: Boolean = false,
   val lastWastedPenaltyTaka: Int = 0,
   val unlockedVehicles: Set<VehicleType> = setOf(VehicleType.BICYCLE, VehicleType.RICKSHAW),
@@ -298,18 +330,87 @@ object BanglaWorldCatalog {
     RoadSegment(0f, -422.5f, 555f, 11f, alongZ = true),   // x=0, z=-700..-145 (Rangpur/Mymensingh -> Dhaka North)
     RoadSegment(0f, 92.5f, 225f, 11f, alongZ = true),     // x=0, z=-20..205 (Manik Mia -> Buriganga)
     RoadSegment(-76f, -70f, 170f, 9f, alongZ = true),     // x=-76, z=-155..15 (West Sangsad Bypass)
-    RoadSegment(-10f, -150f, 310f, 9.5f, alongZ = false), // z=-150, x=-165..145 (Uttara-Airport-Banani Blvd)
-    // Grand East-West Highway (Rajshahi <-> Dhaka <-> Hatirjheel <-> Sylhet)
-    RoadSegment(-198f, -20f, 524f, 10f, alongZ = false),  // z=-20, x=-460..64
-    RoadSegment(320f, -20f, 248f, 10f, alongZ = false),   // z=-20, x=196..444
-    // Hatirjheel South Connector
+    // Uttara - Airport - Banani - Badda Blvd (expanded West->East across Dhaka)
+    RoadSegment(-45f, -150f, 660f, 9.5f, alongZ = false), // z=-150, x=-375..285
+    // Grand East-West Highway (split cleanly by zone so Dhaka base doesn't float into uninstalled divisions)
+    RoadSegment(-158f, -20f, 444f, 10f, alongZ = false),  // z=-20, x=-380..64 (Dhaka West -> Hatirjheel)
+    RoadSegment(-420f, -20f, 80f, 10f, alongZ = false),   // z=-20, x=-460..-380 (North Bengal Rajshahi link)
+    RoadSegment(244f, -20f, 96f, 10f, alongZ = false),    // z=-20, x=196..292 (Hatirjheel -> East Dhaka)
+    RoadSegment(368f, -20f, 152f, 10f, alongZ = false),   // z=-20, x=292..444 (Sylhet Connector)
+    // Hatirjheel South Connector -> Rampura/Khilgaon
     RoadSegment(32f, 20f, 68f, 9f, alongZ = false),       // z=20, x=-2..66
-    RoadSegment(210f, 20f, 28f, 9f, alongZ = false),      // z=20, x=196..224
+    RoadSegment(239f, 20f, 86f, 9f, alongZ = false),      // z=20, x=196..282
     // Dhaka Inner Avenues & Sadarghat / Chattogram Highways
-    RoadSegment(160f, 85f, 610f, 9.5f, alongZ = false),   // z=85, x=-145..465 (Lalbagh-DU-Cumilla-Ctg Hwy)
-    RoadSegment(-40f, 148f, 220f, 9f, alongZ = false),    // z=148, x=-150..70 (Sadarghat Blvd)
+    RoadSegment(-38f, 85f, 660f, 9.5f, alongZ = false),   // z=85, x=-368..292 (Bosila-Lalbagh-DU-Khilgaon)
+    RoadSegment(378.5f, 85f, 173f, 9.5f, alongZ = false), // z=85, x=292..465 (Cumilla-Chattogram Hwy)
+    RoadSegment(-147.5f, 148f, 435f, 9f, alongZ = false), // z=148, x=-365..70 (Hazaribagh-Sadarghat Blvd)
     RoadSegment(-145f, -25f, 360f, 9f, alongZ = true),    // x=-145, z=-205..155 (Mirpur-Lalbagh West Ave)
     RoadSegment(215f, -15f, 350f, 9f, alongZ = true),     // x=215, z=-190..160 (Gulshan-Motijheel East Ave)
+
+    // === NEW EXPANDED DHAKA OUTER RING & DISTRICT AVENUES ===
+    RoadSegment(-245f, 23.5f, 357f, 9f, alongZ = true),   // x=-245, z=-155..202 (Mohammadpur-Hazaribagh Spine)
+    RoadSegment(-325f, -21.5f, 447f, 9f, alongZ = true),  // x=-325, z=-245..202 (Gabtoli-Bosila Outer West Ave)
+    RoadSegment(272f, -21.5f, 447f, 9f, alongZ = true),   // x=272, z=-245..202 (Badda-Jatrabari Outer East Ave)
+    RoadSegment(65f, -238f, 420f, 9f, alongZ = false),    // z=-238, x=-145..275 (Uttara Diabari-Bashundhara North)
+    RoadSegment(-305f, -238f, 110f, 8.5f, alongZ = false),// z=-238, x=-360..-250 (Turag West Connector)
+    RoadSegment(166.5f, -106f, 217f, 8.5f, alongZ = false),// z=-106, x=58..275 (Banani-Gulshan-Badda Link)
+    RoadSegment(209.5f, 178f, 131f, 8.5f, alongZ = false),// z=178, x=144..275 (Jatrabari-Gulistan South)
+    RoadSegment(213.5f, 134f, 123f, 8f, alongZ = false),  // z=134, x=152..275 (Motijheel South-Khilgaon)
+    RoadSegment(-241f, 200f, 238f, 6.5f, alongZ = false), // z=200, x=-360..-122 (Buriganga West Embankment)
+    RoadSegment(126.5f, 200f, 297f, 6.5f, alongZ = false),// z=200, x=-22..275 (Buriganga East Embankment)
+
+    // === DENSE DHAKA ALLEYS & BY-LANES ("ঢাকার অলিগলি") ===
+    // Farmgate, Green Road & Karwan Bazar Alleys
+    RoadSegment(36f, 32.5f, 105f, 5.6f, alongZ = true),   // x=36, z=-20..85
+    RoadSegment(46f, 32.5f, 105f, 5.6f, alongZ = true),   // x=46, z=-20..85
+    RoadSegment(28f, 58f, 56f, 5.4f, alongZ = false),     // z=58, x=0..56
+    RoadSegment(49f, -68f, 30f, 5.4f, alongZ = false),    // z=-68, x=34..64
+    // Dhanmondi, Kalabagan & Lalmatia Numbered Lanes
+    RoadSegment(-126f, -85f, 126f, 5.8f, alongZ = true),  // x=-126, z=-148..-22
+    RoadSegment(-94f, -85f, 126f, 5.8f, alongZ = true),   // x=-94, z=-148..-22
+    RoadSegment(-110f, -68f, 68f, 5.4f, alongZ = false),  // z=-68, x=-144..-76
+    RoadSegment(-110f, -112f, 68f, 5.4f, alongZ = false), // z=-112, x=-144..-76
+    RoadSegment(-110f, -4f, 68f, 5.4f, alongZ = false),   // z=-4, x=-144..-76
+    // Old Dhaka Maze: Chawkbazar, Islampur, Wari & Nawabpur
+    RoadSegment(-128f, 141.5f, 113f, 5.5f, alongZ = true),// x=-128, z=85..198
+    RoadSegment(-96f, 173f, 50f, 5.4f, alongZ = true),    // x=-96, z=148..198
+    RoadSegment(-54f, 116.5f, 63f, 5.4f, alongZ = true),  // x=-54, z=85..148
+    RoadSegment(-32f, 124.5f, 79f, 5.5f, alongZ = true),  // x=-32, z=85..164
+    RoadSegment(-14f, 141.5f, 113f, 5.2f, alongZ = true), // x=-14, z=85..198
+    RoadSegment(-84f, 97f, 120f, 5.4f, alongZ = false),   // z=97, x=-144..-24
+    RoadSegment(-84f, 132f, 120f, 5.4f, alongZ = false),  // z=132, x=-144..-24
+    RoadSegment(-116f, 172f, 56f, 5.4f, alongZ = false),  // z=172, x=-144..-88
+    RoadSegment(28f, 141.5f, 113f, 5.6f, alongZ = true),  // x=28, z=85..198
+    RoadSegment(58f, 141.5f, 113f, 5.6f, alongZ = true),  // x=58, z=85..198
+    RoadSegment(92f, 141.5f, 113f, 5.6f, alongZ = true),  // x=92, z=85..198
+    RoadSegment(152f, 141.5f, 113f, 5.8f, alongZ = true), // x=152, z=85..198
+    RoadSegment(50f, 134f, 100f, 5.4f, alongZ = false),   // z=134, x=0..100
+    RoadSegment(49f, 168f, 98f, 5.4f, alongZ = false),    // z=168, x=0..98
+    // Mirpur, Mohammadpur, Hazaribagh & Gabtoli Lanes
+    RoadSegment(-195f, -67f, 162f, 6.2f, alongZ = true),  // x=-195, z=-148..14
+    RoadSegment(-195f, 131f, 134f, 6.2f, alongZ = true),  // x=-195, z=64..198
+    RoadSegment(-285f, -20f, 436f, 6.4f, alongZ = true),  // x=-285, z=-238..198
+    RoadSegment(-362f, -20f, 436f, 6.5f, alongZ = true),  // x=-362, z=-238..198
+    RoadSegment(-253.5f, -105f, 217f, 5.8f, alongZ = false),// z=-105, x=-362..-145
+    RoadSegment(-253.5f, -62f, 217f, 5.8f, alongZ = false), // z=-62, x=-362..-145
+    RoadSegment(-303.5f, 26f, 117f, 5.8f, alongZ = false),  // z=26, x=-362..-245
+    RoadSegment(-303.5f, 54f, 117f, 5.8f, alongZ = false),  // z=54, x=-362..-245
+    RoadSegment(-253.5f, 116f, 217f, 5.8f, alongZ = false), // z=116, x=-362..-145
+    RoadSegment(-253.5f, 174f, 217f, 5.8f, alongZ = false), // z=174, x=-362..-145
+    // Uttara Sectors, Banani, Badda, Khilgaon & Jatrabari Lanes
+    RoadSegment(45f, -209f, 118f, 6.0f, alongZ = true),   // x=45, z=-268..-150
+    RoadSegment(95f, -187f, 162f, 6.0f, alongZ = true),   // x=95, z=-268..-106
+    RoadSegment(135f, -187f, 162f, 6.0f, alongZ = true),  // x=135, z=-268..-106
+    RoadSegment(175f, -200f, 136f, 6.0f, alongZ = true),  // x=175, z=-268..-132
+    RoadSegment(244f, -35f, 466f, 6.2f, alongZ = true),   // x=244, z=-268..198
+    RoadSegment(63.5f, -205f, 417f, 5.8f, alongZ = false),// z=-205, x=-145..272
+    RoadSegment(63.5f, -165f, 417f, 5.8f, alongZ = false),// z=-165, x=-145..272
+    RoadSegment(233.5f, -68f, 77f, 5.6f, alongZ = false), // z=-68, x=195..272
+    RoadSegment(243.5f, -46f, 57f, 5.6f, alongZ = false), // z=-46, x=215..272
+    RoadSegment(243.5f, 54f, 57f, 5.6f, alongZ = false),  // z=54, x=215..272
+    RoadSegment(243.5f, 112f, 57f, 5.6f, alongZ = false), // z=112, x=215..272
+    RoadSegment(212f, 158f, 120f, 5.6f, alongZ = false),  // z=158, x=152..272
+
     // Mymensingh Spur
     RoadSegment(-26f, -370f, 56f, 8.5f, alongZ = false),  // z=-370, x=-54..2
     // North Bengal Loop (Rajshahi -> Bogura -> Rangpur)
@@ -346,6 +447,30 @@ object BanglaWorldCatalog {
     RoadSegment(580f, 350f, 235f, 7.5f, alongZ = false),  // Bandarban Hill Highway (x=462..698)
   )
 
+  val repairGarages = listOf(
+    RepairGarageInfo("rep_farmgate", "মা-বাবার দোয়া মটরস (ফার্মগেট)", 20f, 10f, WorldZone.DHAKA),
+    RepairGarageInfo("rep_gulshan", "ঢাকা অটো রিপেয়ার গ্যারেজ", 198f, -42f, WorldZone.DHAKA),
+    RepairGarageInfo("rep_old_dhaka", "ভাই ভাই ইঞ্জিনিয়ারিং (পুরান ঢাকা)", -114f, 158f, WorldZone.DHAKA),
+    RepairGarageInfo("rep_gabtoli", "গাবতলী ট্রাক ও গাড়ি সার্ভিস", -306f, -124f, WorldZone.DHAKA),
+    RepairGarageInfo("rep_jatrabari", "যাত্রাবাড়ী মটর ওয়ার্কশপ", 258f, 166f, WorldZone.DHAKA),
+    RepairGarageInfo("rep_rajshahi", "রাজশাহী অটো সার্ভিস", -442f, -105f, WorldZone.NORTH_BENGAL),
+    RepairGarageInfo("rep_sylhet", "সুরমা অটো ওয়ার্কশপ", 422f, -162f, WorldZone.SYLHET),
+    RepairGarageInfo("rep_khulna", "খুলনা গ্যারেজ", -142f, 804f, WorldZone.PADMA_SUNDARBANS),
+    RepairGarageInfo("rep_ctg", "চট্টগ্রাম পোর্ট ওয়ার্কশপ", 442f, 240f, WorldZone.BANDARBAN_SYLHET),
+    RepairGarageInfo("rep_coxs", "মেরিন ড্রাইভ সার্ভিস", 564f, 855f, WorldZone.COXS_BAZAR),
+  )
+
+  val heistSpots = listOf(
+    HeistSpotInfo("heist_motijheel", "মতিঝিল কমার্শিয়াল ব্যাংক ভল্ট", 156f, 62f, rewardTaka = 2200, wantedStars = 3, zone = WorldZone.DHAKA),
+    HeistSpotInfo("heist_newmarket", "নিউমার্কেট স্বর্ণের দোকান", -82f, 125f, rewardTaka = 1400, wantedStars = 2, zone = WorldZone.DHAKA),
+    HeistSpotInfo("heist_gulshan", "গুলশান জুয়েলারি ভল্ট", 145f, -78f, rewardTaka = 1850, wantedStars = 2, zone = WorldZone.DHAKA),
+    HeistSpotInfo("heist_uttara", "উত্তরা সেক্টর ব্যাংক ভল্ট", 68f, -224f, rewardTaka = 1750, wantedStars = 2, zone = WorldZone.DHAKA),
+    HeistSpotInfo("heist_chawk", "চকবাজার স্বর্ণ ট্রেজারি", -80f, 162f, rewardTaka = 1550, wantedStars = 2, zone = WorldZone.DHAKA),
+    HeistSpotInfo("heist_rajshahi", "রাজশাহী সিল্ক ও ট্রেজারি", -442f, 24f, rewardTaka = 1500, wantedStars = 2, zone = WorldZone.NORTH_BENGAL),
+    HeistSpotInfo("heist_sylhet", "সিলেট চা এক্সপোর্ট অফিস", 464f, -116f, rewardTaka = 1650, wantedStars = 2, zone = WorldZone.SYLHET),
+    HeistSpotInfo("heist_ctg", "চট্টগ্রাম বন্দর কাস্টমস ভল্ট", 428f, 326f, rewardTaka = 2500, wantedStars = 3, zone = WorldZone.BANDARBAN_SYLHET),
+  )
+
   val properties = listOf(
     PropertyDefinition(
       id = "prop_mirpur",
@@ -370,6 +495,30 @@ object BanglaWorldCatalog {
       z = -46f,
       zone = WorldZone.DHAKA,
       colorHex = 0xFF80CBC4,
+    ),
+    PropertyDefinition(
+      id = "prop_mohammadpur",
+      nameBn = "মোহাম্মদপুর টাউন হাউস",
+      locationBn = "তাজমহল রোড, ঢাকা",
+      priceTaka = 3400,
+      priceGems = 8,
+      rentPerTickTaka = 145,
+      x = -265f,
+      z = -42f,
+      zone = WorldZone.DHAKA,
+      colorHex = 0xFFF2D7D5,
+    ),
+    PropertyDefinition(
+      id = "prop_uttara",
+      nameBn = "উত্তরা সেক্টর ১১ ফ্ল্যাট",
+      locationBn = "দিয়াবাড়ি রোড, ঢাকা",
+      priceTaka = 4100,
+      priceGems = 10,
+      rentPerTickTaka = 170,
+      x = 22f,
+      z = -222f,
+      zone = WorldZone.DHAKA,
+      colorHex = 0xFFD4E6F1,
     ),
     PropertyDefinition(
       id = "prop_gulshan",
@@ -459,6 +608,12 @@ object BanglaWorldCatalog {
     LandmarkInfo("dhaka_stadium", "মিরপুর জাতীয় ক্রিকেট স্টেডিয়াম", WorldZone.DHAKA, -194f, 36f, 34f, 0xFF008751),
     LandmarkInfo("shapla_chattar", "মতিঝিল শাপলা চত্বর", WorldZone.DHAKA, 178f, 60f, 26f, 0xFFF4B400),
     LandmarkInfo("baitul_mukarram", "বায়তুল মোকাররম ও গুলিস্তান", WorldZone.DHAKA, 120f, 158f, 28f, 0xFFECEFF1),
+    LandmarkInfo("uttara_diabari", "উত্তরা দিয়াবাড়ি ও সেক্টর এলাকা", WorldZone.DHAKA, 25f, -218f, 34f, 0xFF0288D1),
+    LandmarkInfo("bashundhara_badda", "বসুন্ধরা ও বাড্ডা আবাসিক এলাকা", WorldZone.DHAKA, 245f, -155f, 34f, 0xFF008751),
+    LandmarkInfo("mohammadpur_town", "মোহাম্মদপুর ও ধানমন্ডি পশ্চিম", WorldZone.DHAKA, -245f, -20f, 34f, 0xFFE65100),
+    LandmarkInfo("gabtoli_terminal", "গাবতলী ও মিরপুর পশ্চিম টার্মিনাল", WorldZone.DHAKA, -325f, -135f, 34f, 0xFFF4B400),
+    LandmarkInfo("jatrabari_flyover", "যাত্রাবাড়ী ও সায়েদাবাদ মোড়", WorldZone.DHAKA, 240f, 168f, 32f, 0xFFD92B3A),
+    LandmarkInfo("old_dhaka_chawk", "চকবাজার ও ইসলামপুর অলিগলি", WorldZone.DHAKA, -85f, 168f, 30f, 0xFFA44A3F),
     // North Bengal & Mymensingh
     LandmarkInfo("mymensingh_shashi", "ময়মনসিংহ শশী লজ", WorldZone.NORTH_BENGAL, -68f, -395f, 32f, 0xFFE91E63),
     LandmarkInfo("rajshahi_puthia", "রাজশাহী পুঠিয়া রাজবাড়ি", WorldZone.NORTH_BENGAL, -498f, -55f, 34f, 0xFFF3EFE6),

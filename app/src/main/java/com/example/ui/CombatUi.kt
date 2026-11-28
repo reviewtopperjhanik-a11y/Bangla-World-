@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
@@ -60,6 +61,7 @@ fun ArmoryModal(
   state: GameUiState,
   onBuyOrEquipWeapon: (WeaponType) -> Unit,
   onBuyMedkit: () -> Unit,
+  onBuyAmmoRefill: () -> Unit,
   onBuyOrSpawnTank: () -> Unit,
   onClearWanted: () -> Unit,
   onClose: () -> Unit,
@@ -227,6 +229,68 @@ fun ArmoryModal(
         }
       }
 
+      // Full Ammo Refill Pack Card
+      item {
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = Color(0xFF1A2632),
+          border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.7f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(
+              modifier = Modifier.weight(1f),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(40.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(Color(0xFF38BDF8).copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Refresh,
+                  contentDescription = "সব অস্ত্রের অ্যামো রিফিল",
+                  tint = Color(0xFF38BDF8),
+                )
+              }
+              Column {
+                Text(
+                  text = "অ্যামো রিফিল প্যাক (সব অস্ত্র)",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = Color.White,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text = "সব আনলক করা বন্দুক ও রকেট লঞ্চারের ম্যাগাজিন ১০০% পূর্ণ করে",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = HudTextSecondary,
+                )
+              }
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+              onClick = onBuyAmmoRefill,
+              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("refill_ammo_button"),
+            ) {
+              Text("৳৮০", fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+
       // Army Battle Tank Card
       item {
         Surface(
@@ -367,6 +431,13 @@ fun ArmoryModal(
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF93C5FD),
                   )
+                  if (weapon.magSize > 0) {
+                    Text(
+                      text = "ম্যাগ: ${weapon.magSize}/${weapon.reserveMax}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = Color(0xFF86EFAC),
+                    )
+                  }
                   if (weapon.explosiveRadius > 0f) {
                     Text(
                       text = "বিস্ফোরক",

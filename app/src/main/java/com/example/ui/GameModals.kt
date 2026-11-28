@@ -641,13 +641,14 @@ fun MapAndZonesModal(
                   drawCircle(color = Color(0xFF2E7D32), radius = 10f, center = Offset(toX(790f), toY(1110f)))
                   drawCircle(color = Color(0xFF26C6DA), radius = 12f, center = Offset(toX(790f), toY(1110f)), style = Stroke(width = 2f))
 
-                  // All Built-in Roads + Downloaded Custom City Roads
+                  // All Built-in Roads + Dhaka Alleys + Downloaded Custom City Roads
                   for (r in BanglaWorldCatalog.roadNetwork) {
+                    val isAlley = r.width < 7.0f
                     drawLine(
-                      color = Color(0xFFD1D5DB),
+                      color = if (isAlley) Color(0x8CD1D5DB) else Color(0xFFD1D5DB),
                       start = Offset(toX(if (r.alongZ) r.cx else r.minX), toY(if (r.alongZ) r.minZ else r.cz)),
                       end = Offset(toX(if (r.alongZ) r.cx else r.maxX), toY(if (r.alongZ) r.maxZ else r.cz)),
-                      strokeWidth = 3.4f,
+                      strokeWidth = if (isAlley) 1.6f else 3.4f,
                       cap = StrokeCap.Round,
                     )
                   }

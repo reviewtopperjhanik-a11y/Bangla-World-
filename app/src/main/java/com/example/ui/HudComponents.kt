@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsEsports
@@ -45,15 +47,18 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -149,13 +154,14 @@ fun BangladeshMinimap(
           strokeWidth = 2.5f,
         )
 
-        // Real Highway Network Lines + Custom City Pack Roads
+        // Real Highway Network Lines + Dhaka Alleys + Custom City Pack Roads
         for (r in BanglaWorldCatalog.roadNetwork) {
+          val isAlley = r.width < 7.0f
           drawLine(
-            color = Color(0x66D1D5DB),
+            color = if (isAlley) Color(0x44D1D5DB) else Color(0x78D1D5DB),
             start = Offset(toMapX(if (r.alongZ) r.cx else r.minX), toMapY(if (r.alongZ) r.minZ else r.cz)),
             end = Offset(toMapX(if (r.alongZ) r.cx else r.maxX), toMapY(if (r.alongZ) r.maxZ else r.cz)),
-            strokeWidth = 1.4f,
+            strokeWidth = if (isAlley) 0.75f else 1.4f,
           )
         }
         for (pack in state.customPacks) {
@@ -403,6 +409,15 @@ fun TargetCrosshairOverlay(
   state: GameUiState,
   modifier: Modifier = Modifier,
 ) {
+  var showHitMarker by remember { mutableStateOf(false) }
+  LaunchedEffect(state.hitMarkerTicks) {
+    if (state.hitMarkerTicks > 0) {
+      showHitMarker = true
+      delay(190L)
+      showHitMarker = false
+    }
+  }
+
   val locked = state.hasTargetLock
   val isTank = state.currentVehicle?.isTank == true
   val reticleColor = when {
@@ -417,7 +432,7 @@ fun TargetCrosshairOverlay(
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     Box(
-      modifier = Modifier.size(if (state.isAiming || locked) 56.dp else 44.dp),
+      modifier = Modifier.size(if (state.isAiming || locked) 58.dp else 46.dp),
       contentAlignment = Alignment.Center,
     ) {
       Canvas(modifier = Modifier.fillMaxSize()) {
@@ -443,10 +458,22 @@ fun TargetCrosshairOverlay(
         drawLine(reticleColor, Offset(cx, cy - arm), Offset(cx, cy - gap), strokeWidth = strokePx, cap = StrokeCap.Round)
         drawLine(reticleColor, Offset(cx, cy + gap), Offset(cx, cy + arm), strokeWidth = strokePx, cap = StrokeCap.Round)
 
+        // Confirmed Hit-Marker diagonal X flash
+        if (showHitMarker) {
+          val xInner = r * 0.30f
+          val xOuter = r * 0.82f
+          val hitStroke = 3.dp.toPx()
+          drawLine(BanglaCrimson, Offset(cx - xOuter, cy - xOuter), Offset(cx - xInner, cy - xInner), strokeWidth = hitStroke, cap = StrokeCap.Round)
+          drawLine(BanglaCrimson, Offset(cx + xInner, cy - xInner), Offset(cx + xOuter, cy - xOuter), strokeWidth = hitStroke, cap = StrokeCap.Round)
+          drawLine(BanglaCrimson, Offset(cx - xOuter, cy + xOuter), Offset(cx - xInner, cy + xInner), strokeWidth = hitStroke, cap = StrokeCap.Round)
+          drawLine(BanglaCrimson, Offset(cx + xInner, cy + xInner), Offset(cx + xOuter, cy + xOuter), strokeWidth = hitStroke, cap = StrokeCap.Round)
+          drawCircle(color = BanglaGold.copy(alpha = 0.85f), radius = r * 0.28f, center = Offset(cx, cy), style = Stroke(width = 1.6.dp.toPx()))
+        }
+
         // Center dot
         drawCircle(
-          color = if (locked) BanglaCrimson else BanglaGold,
-          radius = if (locked) 3.6.dp.toPx() else 2.5.dp.toPx(),
+          color = if (showHitMarker || locked) BanglaCrimson else BanglaGold,
+          radius = if (showHitMarker || locked) 3.6.dp.toPx() else 2.5.dp.toPx(),
           center = Offset(cx, cy),
         )
       }
@@ -492,6 +519,9 @@ fun GameActionCluster(
   onJump: () -> Unit,
   onFireChange: (Boolean) -> Unit,
   onCycleWeapon: () -> Unit,
+  onReload: () -> Unit,
+  onRepairVehicle: () -> Unit,
+  onStartHeist: () -> Unit,
   onToggleAim: () -> Unit,
   onCycleTarget: () -> Unit,
   onDodge: () -> Unit,
@@ -508,7 +538,7 @@ fun GameActionCluster(
     horizontalAlignment = Alignment.End,
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    // Context interact prompts (Tong Stall / Fuel Pump)
+    // Context interact prompts (Tong Stall / Fuel Pump / Repair Garage / Bank Vault Heist)
     if (state.nearTongStall && state.currentVehicle == null) {
       Button(
         onClick = onDrinkTea,
@@ -532,6 +562,83 @@ fun GameActionCluster(
         Icon(Icons.Default.LocalGasStation, contentDescription = "তেল রিফিল", modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text("তেল নিন (৳৮০)", fontWeight = FontWeight.Bold)
+      }
+    }
+
+    if (state.currentVehicle != null && state.vehicleMaxHp > 0f &&
+      state.vehicleHp < state.vehicleMaxHp * 0.92f &&
+      (state.nearRepairGarage || state.vehicleHp < state.vehicleMaxHp * 0.45f)
+    ) {
+      val repairCost = if (state.nearRepairGarage) "৳১০০" else "৳১৮০"
+      Button(
+        onClick = onRepairVehicle,
+        colors = ButtonDefaults.buttonColors(
+          containerColor = if (state.nearRepairGarage) Color(0xFF0EA5E9) else Color(0xFFF59E0B),
+          contentColor = Color.Black,
+        ),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.height(48.dp).testTag("repair_button"),
+      ) {
+        Icon(Icons.Default.Build, contentDescription = "গাড়ি মেরামত", modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(if (state.nearRepairGarage) "মেরামত ($repairCost)" else "জরুরি মেরামত ($repairCost)", fontWeight = FontWeight.ExtraBold)
+      }
+    }
+
+    if (state.nearHeistSpotName != null && state.currentVehicle == null && !state.ridingMetro) {
+      when {
+        state.heistProgress > 0f -> {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xEE1F1600),
+            border = androidx.compose.foundation.BorderStroke(1.5.dp, BanglaGold),
+            modifier = Modifier.testTag("heist_progress_pill"),
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).width(164.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Text(
+                text = "ভল্ট খুলছে... ${(state.heistProgress * 100).toInt()}%",
+                style = MaterialTheme.typography.labelSmall,
+                color = BanglaGold,
+                fontWeight = FontWeight.ExtraBold,
+              )
+              LinearProgressIndicator(
+                progress = { state.heistProgress.coerceIn(0f, 1f) },
+                color = BanglaGold,
+                trackColor = Color(0x40FFFFFF),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+              )
+            }
+          }
+        }
+        state.heistCooldownSec > 0 -> {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = HudSurfaceDark,
+            border = androidx.compose.foundation.BorderStroke(1.dp, HudBorder),
+          ) {
+            Text(
+              text = "⏳ ভল্ট লকড (${state.heistCooldownSec}s)",
+              style = MaterialTheme.typography.labelSmall,
+              color = HudTextSecondary,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+          }
+        }
+        else -> {
+          Button(
+            onClick = onStartHeist,
+            colors = ButtonDefaults.buttonColors(containerColor = BanglaGold, contentColor = Color(0xFF1F1600)),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.height(48.dp).testTag("heist_button"),
+          ) {
+            Icon(Icons.Default.Paid, contentDescription = "ভল্ট হেইস্ট", modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("ভল্ট হেইস্ট", fontWeight = FontWeight.ExtraBold)
+          }
+        }
       }
     }
 
@@ -619,12 +726,52 @@ fun GameActionCluster(
     val inCombatMode = state.currentVehicle == null && !state.ridingMetro &&
       (state.equippedWeapon != WeaponType.FIST || state.isAiming || state.wantedStars > 0)
 
-    // Contextual Fighting / Gun Mode Controls (Target Scope, Switch Lock, Dodge, Quick Medkit)
+    // Contextual Fighting / Gun Mode Controls (Reload, Target Scope, Switch Lock, Dodge, Quick Medkit)
     if (inCombatMode) {
       Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        if (state.equippedWeapon.magSize > 0) {
+          val isReloading = state.reloadProgress > 0f
+          Surface(
+            onClick = onReload,
+            shape = RoundedCornerShape(14.dp),
+            color = if (isReloading) Color(0xFF332700) else HudSurfaceDark,
+            border = androidx.compose.foundation.BorderStroke(
+              1.2.dp,
+              if (state.currentAmmoInMag == 0 || isReloading) BanglaCrimson else BanglaGold.copy(alpha = 0.85f),
+            ),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("reload_button"),
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(Icons.Default.Refresh, contentDescription = "রিলোড", tint = BanglaGold, modifier = Modifier.size(16.dp))
+                Text(
+                  text = if (isReloading) "রিলোড..." else "${state.currentAmmoInMag}/${state.currentAmmoReserve}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color.White,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              if (isReloading) {
+                LinearProgressIndicator(
+                  progress = { state.reloadProgress.coerceIn(0f, 1f) },
+                  color = BanglaGold,
+                  trackColor = Color(0x40FFFFFF),
+                  modifier = Modifier.width(56.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                )
+              }
+            }
+          }
+        }
         if (state.health < 65f && state.taka >= 150) {
           Surface(
             onClick = onQuickMedkit,

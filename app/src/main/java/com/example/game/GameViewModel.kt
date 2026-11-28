@@ -230,6 +230,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     if (t.explosionTriggered) {
       sound.playExplosion()
     }
+    if (t.hitConfirmed) {
+      sound.playHitMarker()
+    }
+    if (t.reloadedEvent) {
+      sound.playReload()
+    }
+    if (t.heistCompletedRewardTaka > 0) {
+      sound.playCashGrab()
+      sound.playPoliceSiren()
+    }
 
     _uiState.update { curr ->
       if (curr.isWasted) {
@@ -272,6 +282,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       }
       if (t.policeDownedCount > 0) {
         gainedXp += t.policeDownedCount * 25
+      }
+      if (t.heistCompletedRewardTaka > 0) {
+        nextTaka += t.heistCompletedRewardTaka
+        gainedXp += 50
       }
 
       // Landmark discovery bonus!
@@ -331,7 +345,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       if (addedCrimes > 0) {
         val nowMs = System.currentTimeMillis()
         val canEscalate =
-          curr.wantedStars == 0 ||
+          t.heistCompletedWantedStars > 0 ||
+            curr.wantedStars == 0 ||
             t.trafficHitEvent ||
             t.explosionTriggered ||
             t.policeDownedCount > 0 ||
@@ -340,8 +355,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (canEscalate) {
           lastCrimeEscalationMs = nowMs
           val stepUp = if (t.explosionTriggered || t.policeDownedCount > 0) 2 else 1
-          val escalated = (curr.wantedStars + stepUp).coerceAtMost(5)
-          if (escalated > nextWantedStars) {
+          val escalated = maxOf(
+            (curr.wantedStars + stepUp).coerceAtMost(5),
+            t.heistCompletedWantedStars.coerceAtMost(5),
+          )
+          if (escalated > nextWantedStars && t.heistCompletedRewardTaka <= 0) {
             sound.playPoliceSiren()
           } else if (t.trafficHitEvent) {
             sound.playHorn()
@@ -349,7 +367,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           nextWantedStars = escalated
           nextWantedCd = 22 + nextWantedStars * 4
           renderer.wantedStars = nextWantedStars
-          if (nextToast == null || t.trafficHitEvent || escalated > curr.wantedStars) {
+          if (t.heistCompletedRewardTaka > 0) {
+            nextToast = "ভল্ট হেইস্ট সফল! +৳${t.heistCompletedRewardTaka} (★$nextWantedStars পুলিশ সতর্কতা)"
+          } else if (nextToast == null || t.trafficHitEvent || escalated > curr.wantedStars) {
             nextToast = "সতর্কতা! ★$nextWantedStars পুলিশ অ্যালার্ট!"
           }
         } else {
@@ -378,6 +398,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nextGems += 5 * levelUps
         nextToast = "লেভেল আপ! Lv.$nextLvl (+৳${250 * levelUps}, +${5 * levelUps} জেমস)"
       }
+
+      val nextHitTicks = if (t.hitConfirmed) curr.hitMarkerTicks + 1 else curr.hitMarkerTicks
 
       val nextHealth = (curr.health + t.healthDelta).coerceIn(0f, curr.maxHealth)
       if (nextHealth <= 0f) {
@@ -419,6 +441,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           wantedCooldownSec = 0,
           crimeCount = nextCrimeCount,
           policePositions = emptyList(),
+          reloadProgress = 0f,
+          hitMarkerTicks = nextHitTicks,
+          vehicleHp = 0f,
+          vehicleMaxHp = 0f,
+          nearRepairGarage = false,
+          nearHeistSpotId = null,
+          nearHeistSpotName = null,
+          heistProgress = 0f,
+          heistCooldownSec = 0,
           isWasted = true,
           lastWastedPenaltyTaka = penalty,
           completedMissionIds = nextCompleted,
@@ -466,6 +497,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         isAiming = t.isAiming,
         hasTargetLock = t.hasTargetLock,
         lockedTargetLabel = t.lockedTargetLabel,
+        currentAmmoInMag = t.ammoInMag,
+        currentAmmoReserve = t.ammoReserve,
+        reloadProgress = t.reloadProgress,
+        hitMarkerTicks = nextHitTicks,
+        vehicleHp = t.vehicleHp,
+        vehicleMaxHp = t.vehicleMaxHp,
+        nearRepairGarage = t.nearRepairGarage,
+        nearHeistSpotId = t.nearHeistSpotId,
+        nearHeistSpotName = t.nearHeistSpotName,
+        heistProgress = t.heistProgress,
+        heistCooldownSec = t.heistCooldownSec,
         completedMissionIds = nextCompleted,
         discoveredLandmarkIds = nextDiscovered,
         activeMission = nextMission,
@@ -782,6 +824,91 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         toastMessage = "গাড়ির ট্যাংক ফুল করা হয়েছে!",
       )
       renderer.fuel = 100f
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun reloadWeapon() {
+    val curr = _uiState.value
+    if (curr.currentVehicle == null && !curr.ridingMetro && !curr.isWasted && curr.equippedWeapon.magSize > 0) {
+      if (curr.currentAmmoInMag < curr.equippedWeapon.magSize && curr.currentAmmoReserve > 0 && curr.reloadProgress <= 0f) {
+        renderer.commandQueue.add(EngineCommand.ReloadWeapon)
+      } else if (curr.currentAmmoReserve <= 0 && curr.currentAmmoInMag < curr.equippedWeapon.magSize) {
+        _uiState.update { it.copy(toastMessage = "রিজার্ভ অ্যামো শেষ! অস্ত্র শপ থেকে অ্যামো কিনুন।") }
+      }
+    }
+  }
+
+  fun repairCurrentVehicle() {
+    val curr = _uiState.value
+    if (curr.currentVehicle == null || curr.vehicleMaxHp <= 0f) return
+    if (curr.vehicleHp >= curr.vehicleMaxHp * 0.98f) {
+      _uiState.update { it.copy(toastMessage = "গাড়িটি ইতিমধ্যে সম্পূর্ণ ভালো আছে!") }
+      return
+    }
+    val cost = if (curr.nearRepairGarage) {
+      100
+    } else if (curr.vehicleHp < curr.vehicleMaxHp * 0.45f) {
+      180
+    } else {
+      _uiState.update { it.copy(toastMessage = "গাড়ি মেরামতের জন্য রিপেয়ার গ্যারেজে যান!") }
+      return
+    }
+    if (curr.taka < cost) {
+      _uiState.update { it.copy(toastMessage = "গাড়ি মেরামতের জন্য ৳$cost প্রয়োজন!") }
+      return
+    }
+    sound.playRepair()
+    renderer.commandQueue.add(EngineCommand.RepairCurrentVehicle)
+    _uiState.update {
+      val updated = it.copy(
+        taka = it.taka - cost,
+        vehicleHp = it.vehicleMaxHp,
+        toastMessage = if (curr.nearRepairGarage) {
+          "গ্যারেজে গাড়ি ১০০% মেরামত সম্পন্ন! (-৳১০০)"
+        } else {
+          "রাস্তায় জরুরি মেরামত সম্পন্ন! (-৳১৮০)"
+        },
+      )
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun startNearbyHeist() {
+    val curr = _uiState.value
+    if (curr.currentVehicle != null || curr.ridingMetro || curr.isWasted) return
+    if (curr.nearHeistSpotId == null) return
+    if (curr.heistCooldownSec > 0) {
+      _uiState.update { it.copy(toastMessage = "ভল্ট লকড আছে — ${curr.heistCooldownSec}s পর আবার চেষ্টা করুন।") }
+      return
+    }
+    if (curr.heistProgress > 0f) return
+    sound.playReload()
+    renderer.commandQueue.add(EngineCommand.StartHeist)
+    _uiState.update {
+      it.copy(toastMessage = "${curr.nearHeistSpotName ?: "ভল্ট"} ভাঙা শুরু হয়েছে! জায়গায় স্থির থাকুন...")
+    }
+  }
+
+  fun buyAmmoRefill() {
+    val curr = _uiState.value
+    if (curr.taka < 80) {
+      _uiState.update { it.copy(toastMessage = "সব অস্ত্রের অ্যামো রিফিলের জন্য ৳৮০ প্রয়োজন!") }
+      return
+    }
+    sound.playReload()
+    renderer.commandQueue.add(EngineCommand.RefillAllAmmo)
+    _uiState.update {
+      val w = it.equippedWeapon
+      val updated = it.copy(
+        taka = it.taka - 80,
+        currentAmmoInMag = w.magSize,
+        currentAmmoReserve = w.reserveMax,
+        reloadProgress = 0f,
+        toastMessage = "সব অস্ত্রের ম্যাগাজিন ও অ্যামো ১০০% রিফিল হয়েছে!",
+      )
       persistence.saveState(updated, lastDailyDay)
       updated
     }

@@ -55,6 +55,26 @@ class SoundEngine {
     playSequence(listOf(392.0 to 160, 349.23 to 160, 293.66 to 220, 220.0 to 340))
   }
 
+  fun playHitMarker() {
+    if (!enabled) return
+    playSequence(listOf(1480.0 to 28, 1960.0 to 34))
+  }
+
+  fun playReload() {
+    if (!enabled) return
+    playSequence(listOf(310.0 to 45, 520.0 to 55))
+  }
+
+  fun playRepair() {
+    if (!enabled) return
+    playSequence(listOf(420.0 to 70, 560.0 to 70, 740.0 to 110))
+  }
+
+  fun playCashGrab() {
+    if (!enabled) return
+    playSequence(listOf(660.0 to 70, 880.0 to 70, 1100.0 to 90, 1320.0 to 140))
+  }
+
   private fun playSequence(notes: List<Pair<Double, Int>>) {
     thread(isDaemon = true) {
       val sampleRate = 22050

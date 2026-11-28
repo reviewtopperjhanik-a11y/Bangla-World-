@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
         KeyEvent.KEYCODE_Q -> viewModel.cycleWeapon()
         KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_Z -> viewModel.toggleAimMode()
         KeyEvent.KEYCODE_TAB -> viewModel.cycleTargetLock()
+        KeyEvent.KEYCODE_R -> viewModel.reloadWeapon()
       }
       updateKeyboardAxes()
     }
@@ -336,6 +337,24 @@ fun BanglaWorldScreen(
                       modifier = Modifier.width(74.dp).height(6.dp),
                     )
                   }
+                  if (state.currentVehicle != null && state.vehicleMaxHp > 0f) {
+                    Spacer(Modifier.height(3.dp))
+                    val vehRatio = (state.vehicleHp / state.vehicleMaxHp).coerceIn(0f, 1f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Text(
+                        text = "গাড়ি",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (vehRatio < 0.45f) BanglaCrimson else Color(0xFF38BDF8),
+                        modifier = Modifier.width(38.dp),
+                      )
+                      LinearProgressIndicator(
+                        progress = { vehRatio },
+                        color = if (vehRatio < 0.45f) BanglaCrimson else Color(0xFF38BDF8),
+                        trackColor = Color(0x40FFFFFF),
+                        modifier = Modifier.width(74.dp).height(6.dp),
+                      )
+                    }
+                  }
                   if (state.currentVehicle?.usesFuel == true) {
                     Spacer(Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -349,12 +368,16 @@ fun BanglaWorldScreen(
                     }
                   }
                   Spacer(Modifier.height(3.dp))
+                  val weaponHudText = when {
+                    state.currentVehicle?.isTank == true -> "🛡️ ট্যাংক ১২০মিমি"
+                    state.equippedWeapon.magSize > 0 && state.reloadProgress > 0f ->
+                      "🔄 রিলোড হচ্ছে..."
+                    state.equippedWeapon.magSize > 0 ->
+                      "🔫 ${state.equippedWeapon.shortLabelBn} ${state.currentAmmoInMag}/${state.currentAmmoReserve}"
+                    else -> "🔫 ${state.equippedWeapon.shortLabelBn}"
+                  }
                   Text(
-                    text = if (state.currentVehicle?.isTank == true) {
-                      "🛡️ ট্যাংক ১২০মিমি"
-                    } else {
-                      "🔫 ${state.equippedWeapon.shortLabelBn}"
-                    },
+                    text = weaponHudText,
                     style = MaterialTheme.typography.labelSmall,
                     color = BanglaGold,
                     fontWeight = FontWeight.Bold,
@@ -515,6 +538,9 @@ fun BanglaWorldScreen(
             onJump = { viewModel.jump() },
             onFireChange = { viewModel.setFiring(it) },
             onCycleWeapon = { viewModel.cycleWeapon() },
+            onReload = { viewModel.reloadWeapon() },
+            onRepairVehicle = { viewModel.repairCurrentVehicle() },
+            onStartHeist = { viewModel.startNearbyHeist() },
             onToggleAim = { viewModel.toggleAimMode() },
             onCycleTarget = { viewModel.cycleTargetLock() },
             onDodge = { viewModel.dodgeRoll() },
@@ -609,6 +635,7 @@ fun BanglaWorldScreen(
         state = state,
         onBuyOrEquipWeapon = { viewModel.buyOrEquipWeapon(it) },
         onBuyMedkit = { viewModel.buyMedkit() },
+        onBuyAmmoRefill = { viewModel.buyAmmoRefill() },
         onBuyOrSpawnTank = { viewModel.buyOrSpawnVehicle(VehicleType.TANK) },
         onClearWanted = { viewModel.clearWantedWithBail() },
         onClose = { viewModel.openModal(HudModal.NONE) },

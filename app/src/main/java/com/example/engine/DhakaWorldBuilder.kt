@@ -2,6 +2,7 @@ package com.example.engine
 
 import com.example.game.BanglaWorldCatalog
 import com.example.game.CustomCityPackData
+import com.example.game.HeistSpotInfo
 import com.example.game.RoadSegment
 import com.example.game.WorldZone
 import kotlin.math.PI
@@ -19,6 +20,10 @@ data class WorldBuildData(
   val tongStalls: List<Vec3>,
   val fuelPumps: List<Vec3>,
   val metroStations: List<Vec3>,
+  val repairGarages: List<Vec3>,
+  val heistSpots: List<HeistSpotInfo>,
+  val fanPositions: List<Vec3>,
+  val signPlacements: List<SignPlacement>,
 )
 
 data class WorldBuildResult(
@@ -31,6 +36,10 @@ data class WorldBuildResult(
   val tongStalls: List<Vec3>,
   val fuelPumps: List<Vec3>,
   val metroStations: List<Vec3>,
+  val repairGarages: List<Vec3>,
+  val heistSpots: List<HeistSpotInfo>,
+  val fanPositions: List<Vec3>,
+  val signPlacements: List<SignPlacement>,
 )
 
 object DhakaWorldBuilder {
@@ -44,10 +53,10 @@ object DhakaWorldBuilder {
   fun zoneForCoord(x: Float, z: Float): WorldZone {
     return when {
       x > 495f && z > 660f -> WorldZone.COXS_BAZAR
-      x > 290f && z < 45f -> WorldZone.SYLHET
-      x > 250f -> WorldZone.BANDARBAN_SYLHET
+      x > 320f && z < 45f -> WorldZone.SYLHET
+      x > 292f -> WorldZone.BANDARBAN_SYLHET
       z > 255f -> WorldZone.PADMA_SUNDARBANS
-      x < -250f || z < -285f -> WorldZone.NORTH_BENGAL
+      x < -380f || z < -285f -> WorldZone.NORTH_BENGAL
       else -> WorldZone.DHAKA
     }
   }
@@ -153,7 +162,7 @@ object DhakaWorldBuilder {
 
   fun isWaterAt(x: Float, z: Float): Boolean {
     // Buriganga River (Old Dhaka, z in 212..242)
-    if (z in 212f..242f && x in -240f..250f) {
+    if (z in 212f..242f && x in -390f..295f) {
       return x !in -6f..6f
     }
     // Mighty Padma River (z in 360..630, x in -520..260)
@@ -228,6 +237,10 @@ object DhakaWorldBuilder {
       tongStalls = data.tongStalls,
       fuelPumps = data.fuelPumps,
       metroStations = data.metroStations,
+      repairGarages = data.repairGarages,
+      heistSpots = data.heistSpots,
+      fanPositions = data.fanPositions,
+      signPlacements = data.signPlacements,
     )
   }
 
@@ -238,13 +251,17 @@ object DhakaWorldBuilder {
   ): WorldBuildData {
     activeCustomPacks = customPacks
     val zones = installedZones + WorldZone.DHAKA
-    val staticMb = MeshBuilder(196608)
+    val staticMb = MeshBuilder(262144)
     val waterMb = MeshBuilder(24576)
-    val lightsMb = MeshBuilder(24576)
+    val lightsMb = MeshBuilder(32768)
     val colliders = mutableListOf<Aabb2D>()
     val tongStalls = mutableListOf<Vec3>()
     val fuelPumps = mutableListOf<Vec3>()
     val metroStations = mutableListOf<Vec3>()
+    val repairGarages = mutableListOf<Vec3>()
+    val heistSpots = mutableListOf<HeistSpotInfo>()
+    val fanPositions = mutableListOf<Vec3>()
+    val signPlacements = mutableListOf<SignPlacement>()
     val builtInRoads = (BanglaWorldCatalog.roadNetwork + BanglaWorldCatalog.bridgeSpans)
       .filter { zones.contains(zoneForCoord(it.cx, it.cz)) }
     val customRoads = customPacks.flatMap { it.roads }
@@ -287,7 +304,11 @@ object DhakaWorldBuilder {
     buildDhakaCityBlocks(staticMb, lightsMb, colliders, includeExtraDetail)
     buildDhakaHubDistricts(staticMb, waterMb, lightsMb, colliders, includeExtraDetail)
     buildBuyableProperties(staticMb, lightsMb, colliders, zones)
-    buildTongStallsAndPumps(staticMb, lightsMb, colliders, tongStalls, fuelPumps, zones)
+    buildTongStallsAndPumps(staticMb, lightsMb, colliders, tongStalls, fuelPumps, fanPositions, signPlacements, zones)
+    buildBangladeshStreetDetails(staticMb, lightsMb, colliders, fanPositions, signPlacements, includeExtraDetail, zones)
+    buildRepairGarages(staticMb, lightsMb, colliders, repairGarages, fanPositions, zones)
+    buildHeistVaultBooths(staticMb, lightsMb, colliders, heistSpots, zones)
+    buildExpandedDhakaCity(staticMb, lightsMb, colliders, tongStalls, fanPositions, signPlacements, includeExtraDetail)
     buildTrees(staticMb, colliders, includeExtraDetail, zones)
 
     // 6. Dynamically Downloaded Custom City Packs (JSON-driven)
@@ -300,11 +321,15 @@ object DhakaWorldBuilder {
       waterMb = waterMb,
       lightsMb = lightsMb,
       colliders = colliders,
-      colliderGrid = SpatialColliderGrid(colliders, cellSize = 48f),
+      colliderGrid = SpatialColliderGrid(colliders, cellSize = 32f),
       roads = roads,
       tongStalls = tongStalls,
       fuelPumps = fuelPumps,
       metroStations = metroStations,
+      repairGarages = repairGarages,
+      heistSpots = heistSpots,
+      fanPositions = fanPositions,
+      signPlacements = signPlacements,
     )
   }
 
@@ -423,9 +448,9 @@ object DhakaWorldBuilder {
     waterMb: MeshBuilder,
     zones: Set<WorldZone>,
   ) {
-    // Dhaka Base Ground & Buriganga River
-    mb.addBox(0f, -0.5f, -35f, 540f, 1f, 520f, 0xFF4A7C44)
-    waterMb.addBox(5f, -0.45f, 227f, 490f, 0.3f, 30f, 0xFF1F6E7D) // Buriganga
+    // Dhaka Base Ground & Buriganga River (expanded across x in -394..306, z in -305..235)
+    mb.addBox(-44f, -0.5f, -35f, 700f, 1f, 540f, 0xFF4A7C44)
+    waterMb.addBox(-47.5f, -0.45f, 227f, 685f, 0.3f, 30f, 0xFF1F6E7D) // Buriganga
 
     if (zones.contains(WorldZone.NORTH_BENGAL)) {
       mb.addBox(-310f, -0.5f, -350f, 700f, 1f, 760f, 0xFF4A7C44)
@@ -482,13 +507,17 @@ object DhakaWorldBuilder {
     val stripeColor = 0xFFEAECEF
     val curbColor = 0xFFB8C0C8
 
-    // Draw ground-level highways & boulevards for installed zones
+    // Draw ground-level highways, avenues & Dhaka narrow alleys ("অলিগলি") for installed zones
     for (r in BanglaWorldCatalog.roadNetwork) {
       if (!zones.contains(zoneForCoord(r.cx, r.cz))) continue
+      val isAlley = r.width < 7.0f
+      val curbPad = if (isAlley) 0.7f else 1.4f
+      val curRoadColor = if (isAlley) 0xFF363A40 else roadColor
+      val curCurbColor = if (isAlley) 0xFF9AA4AE else curbColor
       if (r.alongZ) {
-        mb.addBox(r.cx, 0.03f, r.cz, r.width + 1.4f, 0.06f, r.len, curbColor)
-        mb.addBox(r.cx, 0.05f, r.cz, r.width, 0.08f, r.len, roadColor)
-        if (extraDetail) {
+        mb.addBox(r.cx, 0.03f, r.cz, r.width + curbPad, 0.06f, r.len, curCurbColor)
+        mb.addBox(r.cx, 0.05f, r.cz, r.width, 0.08f, r.len, curRoadColor)
+        if (extraDetail && !isAlley) {
           var z = r.cz - r.len * 0.5f + 4f
           while (z < r.cz + r.len * 0.5f - 4f) {
             mb.addBox(r.cx, 0.07f, z, 0.32f, 0.08f, 3.2f, stripeColor)
@@ -496,9 +525,9 @@ object DhakaWorldBuilder {
           }
         }
       } else {
-        mb.addBox(r.cx, 0.03f, r.cz, r.len, 0.06f, r.width + 1.4f, curbColor)
-        mb.addBox(r.cx, 0.05f, r.cz, r.len, 0.08f, r.width, roadColor)
-        if (extraDetail) {
+        mb.addBox(r.cx, 0.03f, r.cz, r.len, 0.06f, r.width + curbPad, curCurbColor)
+        mb.addBox(r.cx, 0.05f, r.cz, r.len, 0.08f, r.width, curRoadColor)
+        if (extraDetail && !isAlley) {
           var x = r.cx - r.len * 0.5f + 4f
           while (x < r.cx + r.len * 0.5f - 4f) {
             mb.addBox(x, 0.07f, r.cz, 3.2f, 0.08f, 0.32f, stripeColor)
@@ -870,11 +899,12 @@ object DhakaWorldBuilder {
     mb.addBox(trackX - 2.4f, deckY + 0.65f, -32f, 0.4f, 0.75f, 336f, 0xFF90A4AE)
     mb.addBox(trackX + 2.4f, deckY + 0.65f, -32f, 0.4f, 0.75f, 336f, 0xFF90A4AE)
 
-    // Viaduct Piers — carefully skip all cross-roads (-150, -20, +20, +85) so roads remain 100% open!
+    // Viaduct Piers — skip all cross-roads & alleys so every street crossing x=-46 remains 100% open!
     val crossRoadZs = listOf(-150f, -20f, 20f, 85f)
     for (z in -195..130 step 22) {
       val zf = z.toFloat()
       if (crossRoadZs.any { abs(zf - it) < 7.5f }) continue
+      if (overlapsAnyRoad(trackX - 1.6f, trackX + 1.6f, zf - 1.6f, zf + 1.6f, pad = 1.0f)) continue
       mb.addCylinder(trackX, deckY * 0.5f, zf, 0.8f, 1.0f, deckY, 8, concrete)
       mb.addBox(trackX, deckY - 0.9f, zf, 5.0f, 0.8f, 1.6f, concrete)
       colliders.add(Aabb2D(trackX - 1.1f, trackX + 1.1f, zf - 1.1f, zf + 1.1f))
@@ -1554,6 +1584,8 @@ object DhakaWorldBuilder {
     colliders: MutableList<Aabb2D>,
     tongStalls: MutableList<Vec3>,
     fuelPumps: MutableList<Vec3>,
+    fanPositions: MutableList<Vec3>,
+    signPlacements: MutableList<SignPlacement>,
     zones: Set<WorldZone>,
   ) {
     val tongLocations = listOf(
@@ -1571,17 +1603,10 @@ object DhakaWorldBuilder {
       Vec3(-14f, 0f, -384f),
       Vec3(88f, 0f, 834f),
     )
-    for (loc in tongLocations) {
+    for ((idx, loc) in tongLocations.withIndex()) {
       if (!zones.contains(zoneForCoord(loc.x, loc.z))) continue
       if (overlapsAnyRoad(loc.x - 1.6f, loc.x + 1.6f, loc.z - 1.2f, loc.z + 1.9f)) continue
-      mb.addBox(loc.x, 0.6f, loc.z, 2.8f, 1.2f, 1.8f, 0xFF8D6E63)
-      mb.addBox(loc.x, 2.5f, loc.z, 3.4f, 0.25f, 2.4f, 0xFF546E7A)
-      mb.addCylinder(loc.x - 1.3f, 1.3f, loc.z + 0.9f, 0.08f, 0.08f, 2.6f, 6, 0xFFA1887F)
-      mb.addCylinder(loc.x + 1.3f, 1.3f, loc.z + 0.9f, 0.08f, 0.08f, 2.6f, 6, 0xFFA1887F)
-      mb.addBox(loc.x, 0.35f, loc.z + 1.6f, 2.4f, 0.4f, 0.6f, 0xFF6D4C41)
-      lightsMb.addBox(loc.x, 2.25f, loc.z + 0.5f, 0.35f, 0.25f, 0.35f, 0xFFFFB74D)
-      colliders.add(Aabb2D(loc.x - 1.5f, loc.x + 1.5f, loc.z - 1.0f, loc.z + 1.8f))
-      tongStalls.add(loc)
+      addTongStallGeometry(mb, lightsMb, colliders, tongStalls, fanPositions, signPlacements, loc, isTeaShop = idx % 2 == 1)
     }
 
     val pumpLocations = listOf(
@@ -1638,6 +1663,617 @@ object DhakaWorldBuilder {
         mb.addDome(tx + 0.9f, 3.0f, tz - 0.6f, 1.5f, 6, 2, canopyColor)
       }
       colliders.add(Aabb2D(tx - 0.45f, tx + 0.45f, tz - 0.45f, tz + 0.45f))
+    }
+  }
+
+  private fun addTongStallGeometry(
+    mb: MeshBuilder,
+    lightsMb: MeshBuilder,
+    colliders: MutableList<Aabb2D>,
+    tongStalls: MutableList<Vec3>,
+    fanPositions: MutableList<Vec3>,
+    signPlacements: MutableList<SignPlacement>,
+    loc: Vec3,
+    isTeaShop: Boolean,
+  ) {
+    val bodyColor = if (isTeaShop) 0xFF6D4C41 else 0xFF8D6E63
+    val roofColor = if (isTeaShop) 0xFF00796B else 0xFF546E7A
+    mb.addBox(loc.x, 0.6f, loc.z, 2.8f, 1.2f, 1.8f, bodyColor)
+    if (isTeaShop) {
+      // Back & side wooden enclosure for Chayer Dokan ("চায়ের দোকান")
+      mb.addBox(loc.x, 1.65f, loc.z - 0.8f, 2.8f, 1.6f, 0.18f, 0xFF5D4037)
+      mb.addBox(loc.x - 1.32f, 1.65f, loc.z, 0.18f, 1.6f, 1.65f, 0xFF5D4037)
+      mb.addBox(loc.x + 1.32f, 1.65f, loc.z, 0.18f, 1.6f, 1.65f, 0xFF5D4037)
+    }
+    mb.addBox(loc.x, 2.5f, loc.z, 3.4f, 0.25f, 2.4f, roofColor)
+    mb.addCylinder(loc.x - 1.3f, 1.3f, loc.z + 0.9f, 0.08f, 0.08f, 2.6f, 6, 0xFFA1887F)
+    mb.addCylinder(loc.x + 1.3f, 1.3f, loc.z + 0.9f, 0.08f, 0.08f, 2.6f, 6, 0xFFA1887F)
+    mb.addBox(loc.x, 0.35f, loc.z + 1.6f, 2.4f, 0.4f, 0.6f, 0xFF6D4C41)
+    // Aluminum kettle & biscuit jars on counter
+    mb.addCylinder(loc.x - 0.65f, 1.35f, loc.z + 0.3f, 0.14f, 0.16f, 0.28f, 6, 0xFFCFD8DC)
+    mb.addCylinder(loc.x + 0.55f, 1.38f, loc.z + 0.3f, 0.12f, 0.12f, 0.34f, 6, 0xFFFFB74D)
+    // Pedestal Fan Stand inside Tong Tea Stall
+    mb.addCylinder(loc.x + 1.15f, 1.0f, loc.z - 0.1f, 0.05f, 0.09f, 1.6f, 6, 0xFFCFD8DC)
+    fanPositions.add(Vec3(loc.x, 2.26f, loc.z + 0.2f))
+    lightsMb.addBox(loc.x, 2.25f, loc.z + 0.5f, 0.35f, 0.25f, 0.35f, 0xFFFFB74D)
+    colliders.add(Aabb2D(loc.x - 1.5f, loc.x + 1.5f, loc.z - 1.0f, loc.z + 1.8f))
+    tongStalls.add(loc)
+    val tile = if (isTeaShop) StreetSignAtlas.TILE_CHAI_SHOP else StreetSignAtlas.TILE_TONG_TEA_SIGN
+    signPlacements.add(SignPlacement(loc.x, 2.95f, loc.z + 1.02f, 2.55f, 0.88f, 0f, tile, doubleSided = true))
+  }
+
+  private fun buildBangladeshStreetDetails(
+    mb: MeshBuilder,
+    lightsMb: MeshBuilder,
+    colliders: MutableList<Aabb2D>,
+    fanPositions: MutableList<Vec3>,
+    signPlacements: MutableList<SignPlacement>,
+    extraDetail: Boolean,
+    zones: Set<WorldZone>,
+  ) {
+    val poleGrey = 0xFF455A64
+    val wireBlack = 0xFF15181C
+
+    // 1. Utility Poles + Overhead Tangled Electric/Fiber Wires ("তারের জট") along Dhaka Spine & Avenues
+    val poleLinesAlongZ = listOf(
+      Pair(7.8f, listOf(-10f, 14f, 38f, 64f, 108f, 134f, 166f)),
+      Pair(-7.8f, listOf(-10f, 14f, 38f, 64f, 108f, 134f, 166f)),
+      Pair(-151.2f, listOf(-90f, -55f, -5f, 35f, 70f, 115f)),
+      Pair(221.2f, listOf(-95f, -50f, 5f, 45f, 95f, 135f)),
+      Pair(-251.2f, listOf(-120f, -80f, -40f, 10f, 50f, 100f, 140f)),
+      Pair(-331.2f, listOf(-180f, -130f, -85f, -45f, 5f, 75f, 130f)),
+      Pair(278.2f, listOf(-180f, -135f, -85f, -35f, 15f, 70f, 125f, 165f)),
+    )
+    for ((px, zs) in poleLinesAlongZ) {
+      var prevZ: Float? = null
+      for (pz in zs) {
+        if (!overlapsAnyRoad(px - 0.6f, px + 0.6f, pz - 0.6f, pz + 0.6f, pad = 0.7f)) {
+          mb.addCylinder(px, 3.6f, pz, 0.14f, 0.18f, 7.2f, 6, poleGrey)
+          mb.addBox(px, 6.7f, pz, 1.5f, 0.12f, 0.14f, 0xFF263238)
+          // Black bundled fiber coil ("তারের জট") wrapped around pole
+          mb.addCylinder(px, 5.4f, pz, 0.34f, 0.34f, 0.36f, 8, wireBlack)
+          colliders.add(Aabb2D(px - 0.35f, px + 0.35f, pz - 0.35f, pz + 0.35f))
+          if (extraDetail && prevZ != null && abs(pz - prevZ) < 54f) {
+            val midZ = (prevZ + pz) * 0.5f
+            val spanLen = pz - prevZ
+            for (wireOff in listOf(-0.45f, 0f, 0.45f)) {
+              mb.addBox(px + wireOff, 6.45f, midZ, 0.05f, 0.05f, spanLen, wireBlack)
+              mb.addBox(px + wireOff * 0.7f, 6.15f, midZ, 0.04f, 0.04f, spanLen * 0.96f, wireBlack)
+            }
+          }
+          prevZ = pz
+        } else {
+          prevZ = null
+        }
+      }
+    }
+
+    // Overhead Ropes supporting Hanging Election Posters (matching StreetSignAtlas coordinates)
+    val posterRopes = listOf(
+      Triple(0f, -12f, 13.5f) to true,
+      Triple(0f, 44f, 13.5f) to true,
+      Triple(0f, 118f, 13.5f) to true,
+      Triple(-58f, -20f, 12.0f) to false,
+      Triple(35f, 85f, 11.5f) to false,
+      Triple(-145f, -8f, 11.5f) to true,
+      Triple(215f, 12f, 11.5f) to true,
+      Triple(-82f, 148f, 11.5f) to false,
+      Triple(-245f, -45f, 11.5f) to true,
+      Triple(-245f, 58f, 11.5f) to true,
+      Triple(-325f, -80f, 11.5f) to true,
+      Triple(-325f, 118f, 11.5f) to true,
+      Triple(272f, -135f, 11.5f) to true,
+      Triple(272f, 75f, 11.5f) to true,
+      Triple(-195f, 102f, 8.2f) to true,
+      Triple(-94f, -88f, 7.6f) to true,
+      Triple(28f, 114f, 7.6f) to true,
+      Triple(-32f, 122f, 7.6f) to true,
+      Triple(45f, -220f, 8.2f) to true,
+      Triple(135f, -195f, 8.2f) to true,
+    )
+    for ((spec, alongX) in posterRopes) {
+      val (rx, rz, span) = spec
+      if (alongX) {
+        mb.addBox(rx, 6.75f, rz, span, 0.05f, 0.05f, wireBlack)
+      } else {
+        mb.addBox(rx, 6.75f, rz, 0.05f, 0.05f, span, wireBlack)
+      }
+    }
+
+    // 2. Overhead Highway Banner Gantry Frames (pillars outside road widths)
+    val gantries = listOf(
+      Triple(0f, -26f, 14.2f) to true,
+      Triple(0f, 16f, 14.2f) to true,
+      Triple(0f, 96f, 14.2f) to true,
+      Triple(-28f, -20f, 12.6f) to false,
+      Triple(42f, -20f, 12.6f) to false,
+      Triple(-145f, -58f, 12.0f) to true,
+      Triple(215f, -65f, 12.0f) to true,
+      Triple(-245f, -18f, 12.0f) to true,
+      Triple(-325f, -142f, 12.0f) to true,
+      Triple(272f, -162f, 12.0f) to true,
+      Triple(272f, 165f, 12.0f) to true,
+      Triple(25f, -238f, 12.0f) to false,
+    )
+    for ((spec, acrossX) in gantries) {
+      val (gx, gz, span) = spec
+      val half = span * 0.5f
+      if (acrossX) {
+        if (!overlapsAnyRoad(gx - half - 0.5f, gx - half + 0.5f, gz - 0.5f, gz + 0.5f, 0.4f)) {
+          mb.addCylinder(gx - half, 3.85f, gz, 0.18f, 0.22f, 7.7f, 6, poleGrey)
+          colliders.add(Aabb2D(gx - half - 0.35f, gx - half + 0.35f, gz - 0.35f, gz + 0.35f))
+        }
+        if (!overlapsAnyRoad(gx + half - 0.5f, gx + half + 0.5f, gz - 0.5f, gz + 0.5f, 0.4f)) {
+          mb.addCylinder(gx + half, 3.85f, gz, 0.18f, 0.22f, 7.7f, 6, poleGrey)
+          colliders.add(Aabb2D(gx + half - 0.35f, gx + half + 0.35f, gz - 0.35f, gz + 0.35f))
+        }
+        mb.addBox(gx, 7.65f, gz, span + 0.4f, 0.24f, 0.24f, poleGrey)
+      } else {
+        if (!overlapsAnyRoad(gx - 0.5f, gx + 0.5f, gz - half - 0.5f, gz - half + 0.5f, 0.4f)) {
+          mb.addCylinder(gx, 3.85f, gz - half, 0.18f, 0.22f, 7.7f, 6, poleGrey)
+          colliders.add(Aabb2D(gx - 0.35f, gx + 0.35f, gz - half - 0.35f, gz - half + 0.35f))
+        }
+        if (!overlapsAnyRoad(gx - 0.5f, gx + 0.5f, gz + half - 0.5f, gz + half + 0.5f, 0.4f)) {
+          mb.addCylinder(gx, 3.85f, gz + half, 0.18f, 0.22f, 7.7f, 6, poleGrey)
+          colliders.add(Aabb2D(gx - 0.35f, gx + 0.35f, gz + half - 0.35f, gz + half + 0.35f))
+        }
+        mb.addBox(gx, 7.65f, gz, 0.24f, 0.24f, span + 0.4f, poleGrey)
+      }
+    }
+
+    // 3. Dhaka Traffic Police Umbrella Booths at Major Intersections
+    val trafficBooths = listOf(
+      Vec3(8.5f, 0f, -11.5f),
+      Vec3(-136.5f, 0f, -11.5f),
+      Vec3(206.5f, 0f, 76.5f),
+      Vec3(-8.5f, 0f, 139.5f),
+      Vec3(-237.5f, 0f, -11.5f),
+      Vec3(-317.5f, 0f, -141.5f),
+      Vec3(264.5f, 0f, -141.5f),
+      Vec3(264.5f, 0f, 170.5f),
+    )
+    for (tb in trafficBooths) {
+      if (overlapsAnyRoad(tb.x - 1.2f, tb.x + 1.2f, tb.z - 1.2f, tb.z + 1.2f, 0.6f)) continue
+      mb.addBox(tb.x, 0.35f, tb.z, 2.0f, 0.7f, 2.0f, 0xFFECEFF1)
+      mb.addBox(tb.x, 0.36f, tb.z, 2.06f, 0.25f, 2.06f, 0xFF1565C0)
+      mb.addCylinder(tb.x, 1.85f, tb.z, 0.09f, 0.11f, 2.6f, 6, 0xFFCFD8DC)
+      mb.addCone(tb.x, 3.35f, tb.z, 1.65f, 0.85f, 8, 0xFF008751)
+      mb.addCone(tb.x, 3.45f, tb.z, 0.85f, 0.55f, 8, 0xFFD92B3A)
+      lightsMb.addBox(tb.x, 2.95f, tb.z, 0.32f, 0.22f, 0.32f, 0xFFFFF59D)
+      colliders.add(Aabb2D(tb.x - 1.0f, tb.x + 1.0f, tb.z - 1.0f, tb.z + 1.0f))
+    }
+
+    // 4. 3D Hand-Fan / Talpakha Pushcart Vendors ("তালপাখা ও হ্যান্ড ফ্যান ভ্যান")
+    val fanCartSpots = listOf(
+      Vec3(13f, 0f, 24f),
+      Vec3(52f, 0f, 71f),
+      Vec3(-89f, 0f, 128f),
+      Vec3(-15f, 0f, 140f),
+      Vec3(-237f, 0f, 40f),
+      Vec3(-316f, 0f, -68f),
+      Vec3(36f, 0f, -196f),
+      Vec3(236f, 0f, -88f),
+      Vec3(264f, 0f, 146f),
+      Vec3(-88f, 0f, 186f),
+      Vec3(-451f, 0f, -42f),
+      Vec3(430f, 0f, -118f),
+      Vec3(602f, 0f, 865f),
+    )
+    for ((idx, fc) in fanCartSpots.withIndex()) {
+      if (!zones.contains(zoneForCoord(fc.x, fc.z))) continue
+      if (overlapsAnyRoad(fc.x - 1.4f, fc.x + 1.4f, fc.z - 1.2f, fc.z + 1.2f)) continue
+      addHandFanCartGeometry(mb, colliders, fanPositions, signPlacements, fc, idx)
+    }
+  }
+
+  private fun addHandFanCartGeometry(
+    mb: MeshBuilder,
+    colliders: MutableList<Aabb2D>,
+    fanPositions: MutableList<Vec3>,
+    signPlacements: MutableList<SignPlacement>,
+    fc: Vec3,
+    idx: Int,
+  ) {
+    val fanColors = longArrayOf(0xFFD92B3A, 0xFF008751, 0xFFF4B400, 0xFF0288D1, 0xFFE65100)
+    val baseY = getTerrainHeight(fc.x, fc.z)
+    mb.addWheel(fc.x - 0.95f, baseY + 0.32f, fc.z, 0.32f, 0.14f, 0xFF212121)
+    mb.addWheel(fc.x + 0.95f, baseY + 0.32f, fc.z, 0.32f, 0.14f, 0xFF212121)
+    mb.addBox(fc.x, baseY + 0.72f, fc.z, 2.3f, 0.35f, 1.3f, 0xFF8D6E63)
+    mb.addCylinder(fc.x - 1.0f, baseY + 1.75f, fc.z - 0.5f, 0.06f, 0.06f, 1.8f, 6, 0xFFA1887F)
+    mb.addCylinder(fc.x + 1.0f, baseY + 1.75f, fc.z - 0.5f, 0.06f, 0.06f, 1.8f, 6, 0xFFA1887F)
+    mb.addBox(fc.x, baseY + 2.7f, fc.z, 2.6f, 0.18f, 1.6f, 0xFFE65100)
+    for (fIdx in 0..4) {
+      val fx = fc.x - 0.8f + fIdx * 0.4f
+      val fy = baseY + 1.38f + (fIdx % 2) * 0.16f
+      val fColor = fanColors[(idx + fIdx) % fanColors.size]
+      mb.addCylinder(fx, baseY + 1.05f, fc.z + 0.15f, 0.03f, 0.03f, 0.52f, 5, 0xFFD7B892)
+      mb.addBox(fx, fy, fc.z + 0.15f, 0.34f, 0.38f, 0.05f, fColor)
+      mb.addBox(fx, fy, fc.z + 0.15f, 0.16f, 0.18f, 0.07f, 0xFFFFF8E1)
+    }
+    mb.addBox(fc.x + 0.88f, baseY + 1.05f, fc.z + 0.35f, 0.24f, 0.36f, 0.22f, 0xFFECEFF1)
+    fanPositions.add(Vec3(fc.x + 0.88f, baseY + 1.32f, fc.z + 0.35f))
+    colliders.add(Aabb2D(fc.x - 1.25f, fc.x + 1.25f, fc.z - 0.75f, fc.z + 0.75f))
+    signPlacements.add(SignPlacement(fc.x, baseY + 3.0f, fc.z + 0.86f, 2.4f, 0.78f, 0f, StreetSignAtlas.TILE_HAND_FAN_BANNER, doubleSided = true))
+  }
+
+  private fun buildRepairGarages(
+    mb: MeshBuilder,
+    lightsMb: MeshBuilder,
+    colliders: MutableList<Aabb2D>,
+    repairGarages: MutableList<Vec3>,
+    fanPositions: MutableList<Vec3>,
+    zones: Set<WorldZone>,
+  ) {
+    for (g in BanglaWorldCatalog.repairGarages) {
+      if (!zones.contains(g.zone)) continue
+      val baseY = getTerrainHeight(g.x, g.z)
+      // Workshop concrete apron (no collider on apron so vehicles drive right in)
+      mb.addBox(g.x, baseY + 0.06f, g.z + 0.8f, 7.6f, 0.12f, 6.8f, 0xFF90A4AE)
+      // Open-front Workshop Shed (Blue & Gold "মা-বাবার দোয়া মটরস")
+      mb.addBox(g.x, baseY + 1.9f, g.z - 2.3f, 6.8f, 3.8f, 0.5f, 0xFF1E3A8A) // Back wall
+      mb.addBox(g.x - 3.2f, baseY + 1.9f, g.z, 0.45f, 3.8f, 4.8f, 0xFF1E3A8A) // Left wall
+      mb.addBox(g.x + 3.2f, baseY + 1.9f, g.z, 0.45f, 3.8f, 4.8f, 0xFF1E3A8A) // Right wall
+      mb.addBox(g.x, baseY + 3.9f, g.z, 7.2f, 0.4f, 5.4f, 0xFFF4B400) // Gold tin roof
+      // Hydraulic Lift Pillars & Tire Stacks
+      mb.addBox(g.x - 2.4f, baseY + 1.2f, g.z + 1.6f, 0.36f, 2.4f, 0.36f, 0xFFD92B3A)
+      mb.addBox(g.x + 2.4f, baseY + 1.2f, g.z + 1.6f, 0.36f, 2.4f, 0.36f, 0xFFD92B3A)
+      mb.addCylinder(g.x - 2.6f, baseY + 0.45f, g.z - 1.4f, 0.42f, 0.42f, 0.7f, 8, 0xFF1C2226)
+      mb.addCylinder(g.x + 2.6f, baseY + 0.45f, g.z - 1.4f, 0.42f, 0.42f, 0.7f, 8, 0xFF1C2226)
+      // Garage Ceiling Fan & Work Light
+      fanPositions.add(Vec3(g.x, baseY + 3.45f, g.z + 0.2f))
+      lightsMb.addBox(g.x, baseY + 3.58f, g.z + 1.4f, 3.8f, 0.2f, 0.4f, 0xFFFFF59D)
+
+      // Colliders only on back & outer side walls so vehicles can enter smoothly
+      colliders.add(Aabb2D(g.x - 3.4f, g.x + 3.4f, g.z - 2.6f, g.z - 2.0f))
+      colliders.add(Aabb2D(g.x - 3.45f, g.x - 2.95f, g.z - 2.4f, g.z + 2.4f))
+      colliders.add(Aabb2D(g.x + 2.95f, g.x + 3.45f, g.z - 2.4f, g.z + 2.4f))
+      repairGarages.add(Vec3(g.x, baseY, g.z + 1.8f))
+    }
+  }
+
+  private fun buildHeistVaultBooths(
+    mb: MeshBuilder,
+    lightsMb: MeshBuilder,
+    colliders: MutableList<Aabb2D>,
+    heistSpots: MutableList<HeistSpotInfo>,
+    zones: Set<WorldZone>,
+  ) {
+    for (h in BanglaWorldCatalog.heistSpots) {
+      if (!zones.contains(h.zone)) continue
+      val baseY = getTerrainHeight(h.x, h.z)
+      // Bank / Jewellery Vault Booth & Steel Door
+      mb.addBox(h.x, baseY + 0.15f, h.z, 5.8f, 0.3f, 4.8f, 0xFFCFD8DC)
+      mb.addBox(h.x, baseY + 2.1f, h.z - 1.2f, 5.0f, 3.8f, 2.4f, 0xFF1E293B)
+      mb.addBox(h.x, baseY + 4.15f, h.z - 1.0f, 5.4f, 0.5f, 3.2f, 0xFFF4B400)
+      // Heavy Steel Vault Door with Gold Wheel
+      mb.addBox(h.x, baseY + 1.65f, h.z + 0.05f, 2.1f, 2.7f, 0.25f, 0xFF94A3B8)
+      mb.addCylinder(h.x, baseY + 1.65f, h.z + 0.22f, 0.42f, 0.42f, 0.14f, 8, 0xFFF4B400)
+      // Security Bollards
+      mb.addCylinder(h.x - 2.2f, baseY + 0.6f, h.z + 1.5f, 0.18f, 0.18f, 0.9f, 6, 0xFFF4B400)
+      mb.addCylinder(h.x + 2.2f, baseY + 0.6f, h.z + 1.5f, 0.18f, 0.18f, 0.9f, 6, 0xFFF4B400)
+      lightsMb.addBox(h.x, baseY + 3.4f, h.z + 0.1f, 3.2f, 0.25f, 0.25f, 0xFFFFD54F)
+      colliders.add(Aabb2D(h.x - 2.6f, h.x + 2.6f, h.z - 2.4f, h.z + 0.15f))
+      heistSpots.add(h)
+    }
+  }
+
+  private fun buildExpandedDhakaCity(
+    mb: MeshBuilder,
+    lightsMb: MeshBuilder,
+    colliders: MutableList<Aabb2D>,
+    tongStalls: MutableList<Vec3>,
+    fanPositions: MutableList<Vec3>,
+    signPlacements: MutableList<SignPlacement>,
+    extraDetail: Boolean,
+  ) {
+    // Snapshot all existing Dhaka ground colliders so procedural placement never overlaps any landmark, garage, property, or stall.
+    val placedFootprints = colliders.filter { it.blocksRoads }.toMutableList()
+    val reservedZones = mutableListOf(
+      Aabb2D(-14f, 14f, 2f, 30f),        // Player spawn plaza
+      Aabb2D(-64f, 64f, -140f, -22f),    // Sangsad + Crescent Lake
+      Aabb2D(-126f, -20f, 162f, 215f),   // Ahsan Manzil & Sadarghat
+      Aabb2D(-142f, -78f, 16f, 80f),     // Lalbagh Fort
+      Aabb2D(46f, 84f, 44f, 72f),        // Shaheed Minar
+      Aabb2D(96f, 154f, 100f, 134f),     // Curzon Hall
+      Aabb2D(62f, 200f, -78f, 52f),      // Hatirjheel Lake & Amphitheater
+      Aabb2D(-56f, -35f, -204f, 142f),   // Metro Line & Stations
+      Aabb2D(-234f, -160f, -296f, -156f),// Shahjalal Airport
+      Aabb2D(-178f, -146f, -178f, -146f),// Cantonment Tank Base
+      Aabb2D(-224f, -164f, 8f, 64f),     // Mirpur Stadium
+      Aabb2D(138f, 210f, 42f, 78f),      // Shapla Chattar
+      Aabb2D(96f, 144f, 138f, 174f),     // Baitul Mukarram
+      Aabb2D(-110f, -54f, 98f, 130f),    // New Market
+      Aabb2D(-12f, 12f, 0f, 8f),         // Farmgate Overbridge
+      Aabb2D(-156f, -134f, -42f, -34f),  // Mirpur Overbridge
+    )
+    for (p in BanglaWorldCatalog.properties) {
+      if (p.zone == WorldZone.DHAKA) {
+        reservedZones.add(Aabb2D(p.x - 6.5f, p.x + 6.5f, p.z - 6.5f, p.z + 6.5f))
+      }
+    }
+    for (g in BanglaWorldCatalog.repairGarages) {
+      if (g.zone == WorldZone.DHAKA) {
+        reservedZones.add(Aabb2D(g.x - 6.5f, g.x + 6.5f, g.z - 6.5f, g.z + 6.5f))
+      }
+    }
+    for (h in BanglaWorldCatalog.heistSpots) {
+      if (h.zone == WorldZone.DHAKA) {
+        reservedZones.add(Aabb2D(h.x - 5.5f, h.x + 5.5f, h.z - 5.5f, h.z + 5.5f))
+      }
+    }
+
+    fun canPlaceBox(cx: Float, cz: Float, halfW: Float, halfD: Float, roadPad: Float = 1.1f): Boolean {
+      val minX = cx - halfW
+      val maxX = cx + halfW
+      val minZ = cz - halfD
+      val maxZ = cz + halfD
+      if (minX < -376f || maxX > 284f || minZ < -274f || maxZ > 208f) return false
+      if (overlapsAnyRoad(minX, maxX, minZ, maxZ, pad = roadPad)) return false
+      if (isWaterAt(cx, cz) || isWaterAt(minX, minZ) || isWaterAt(maxX, maxZ)) return false
+      if (reservedZones.any { it.overlaps2D(minX, maxX, minZ, maxZ) }) return false
+      if (placedFootprints.any { it.overlaps2D(minX - 0.55f, maxX + 0.55f, minZ - 0.55f, maxZ + 0.55f) }) return false
+      return true
+    }
+
+    fun registerBox(cx: Float, cz: Float, halfW: Float, halfD: Float) {
+      val box = Aabb2D(cx - halfW, cx + halfW, cz - halfD, cz + halfD)
+      placedFootprints.add(box)
+      colliders.add(box)
+    }
+
+    // 1. Additional Dhaka Tea Stalls & Chayer Dokans ("টং ও চায়ের দোকান") along Alleys & Outer Avenues
+    val extraTongSpots = listOf(
+      Pair(Vec3(22f, 0f, 34f), true),     // Green Road alley
+      Pair(Vec3(38f, 0f, 66f), false),    // Karwan Bazar alley
+      Pair(Vec3(-118f, 0f, -58f), true),  // Dhanmondi lane
+      Pair(Vec3(-102f, 0f, -104f), false),// Lalmatia lane
+      Pair(Vec3(-120f, 0f, 112f), true),  // Chawkbazar alley
+      Pair(Vec3(-72f, 0f, 140f), false),  // Islampur lane
+      Pair(Vec3(-28f, 0f, 160f), true),   // Nawabpur alley
+      Pair(Vec3(36f, 0f, 142f), false),   // Wari alley
+      Pair(Vec3(82f, 0f, 176f), true),    // Gulistan South lane
+      Pair(Vec3(-204f, 0f, -82f), false), // Mirpur-1 lane
+      Pair(Vec3(-254f, 0f, -14f), true),  // Mohammadpur Town Hall
+      Pair(Vec3(-254f, 0f, 64f), false),  // Bosila / Rayerbazar
+      Pair(Vec3(-294f, 0f, 126f), true),  // Hazaribagh West
+      Pair(Vec3(-316f, 0f, -114f), false),// Gabtoli Terminal stand
+      Pair(Vec3(-334f, 0f, -20f), true),  // Aminbazar edge
+      Pair(Vec3(34f, 0f, -214f), false),  // Uttara Diabari Sector
+      Pair(Vec3(104f, 0f, -192f), true),  // Uttara Sector 7
+      Pair(Vec3(184f, 0f, -214f), false), // Bashundhara North gate
+      Pair(Vec3(236f, 0f, -114f), true),  // Banani-Badda link
+      Pair(Vec3(262f, 0f, -54f), false),  // Badda Link Rd
+      Pair(Vec3(262f, 0f, 62f), true),    // Khilgaon Taltola
+      Pair(Vec3(252f, 0f, 146f), false),  // Jatrabari North
+    )
+    for ((loc, isTeaShop) in extraTongSpots) {
+      if (canPlaceBox(loc.x, loc.z + 0.4f, 1.7f, 1.5f, roadPad = 0.7f)) {
+        addTongStallGeometry(mb, lightsMb, colliders, tongStalls, fanPositions, signPlacements, loc, isTeaShop)
+        placedFootprints.add(Aabb2D(loc.x - 1.6f, loc.x + 1.6f, loc.z - 1.1f, loc.z + 1.9f))
+      }
+    }
+
+    // 2. 3D Bank ATM Booths ("২৪ ঘণ্টা এটিএম বুথ")
+    val atmSpots = listOf(
+      Pair(Vec3(-11f, 0f, 44f), 0f),        // Farmgate Spine
+      Pair(Vec3(18f, 0f, -12f), 0f),        // Karwan Bazar
+      Pair(Vec3(-136f, 0f, -44f), 0f),      // Mirpur Ave
+      Pair(Vec3(206f, 0f, -86f), 0f),       // Gulshan Circle
+      Pair(Vec3(166f, 0f, 76f), 0f),        // Motijheel Shapla
+      Pair(Vec3(98f, 0f, 140f), 0f),        // Baitul Mukarram / Gulistan
+      Pair(Vec3(-64f, 0f, 140f), 0f),       // Old Dhaka Chawk
+      Pair(Vec3(-237f, 0f, -34f), 0f),      // Mohammadpur
+      Pair(Vec3(-237f, 0f, 94f), 0f),       // Hazaribagh
+      Pair(Vec3(-316f, 0f, -162f), 0f),     // Gabtoli
+      Pair(Vec3(54f, 0f, -158f), 0f),       // Uttara Airport Rd
+      Pair(Vec3(144f, 0f, -228f), 0f),      // Bashundhara North
+      Pair(Vec3(263f, 0f, -12f), 0f),       // Badda
+      Pair(Vec3(263f, 0f, 124f), 0f),       // Khilgaon
+      Pair(Vec3(206f, 0f, 170f), 0f),       // Jatrabari
+    )
+    for ((idx, spec) in atmSpots.withIndex()) {
+      val (pos, yaw) = spec
+      if (!canPlaceBox(pos.x, pos.z, 1.6f, 1.5f, roadPad = 0.7f)) continue
+      val boothAccent = if (idx % 2 == 0) 0xFF0284C7 else 0xFF008751
+      mb.addBox(pos.x, 0.14f, pos.z, 2.8f, 0.28f, 2.5f, 0xFFCFD8DC)
+      mb.addBox(pos.x, 1.45f, pos.z - 0.72f, 2.4f, 2.35f, 0.55f, 0xFF1E293B)
+      mb.addBox(pos.x - 1.12f, 1.45f, pos.z + 0.1f, 0.2f, 2.35f, 1.75f, 0xFF38BDF8)
+      mb.addBox(pos.x + 1.12f, 1.45f, pos.z + 0.1f, 0.2f, 2.35f, 1.75f, 0xFF38BDF8)
+      mb.addBox(pos.x, 2.78f, pos.z, 2.8f, 0.34f, 2.4f, boothAccent)
+      // ATM Machine inside kiosk
+      mb.addBox(pos.x, 1.05f, pos.z - 0.18f, 0.95f, 1.65f, 0.52f, 0xFFECEFF1)
+      lightsMb.addBox(pos.x, 1.38f, pos.z + 0.1f, 0.54f, 0.38f, 0.06f, 0xFF38BDF8)
+      lightsMb.addBox(pos.x, 2.45f, pos.z + 0.25f, 1.6f, 0.16f, 1.0f, 0xFFE0F2FE)
+      mb.addCylinder(pos.x - 1.0f, 0.5f, pos.z + 1.1f, 0.11f, 0.11f, 0.75f, 6, 0xFFF4B400)
+      mb.addCylinder(pos.x + 1.0f, 0.5f, pos.z + 1.1f, 0.11f, 0.11f, 0.75f, 6, 0xFFF4B400)
+      registerBox(pos.x, pos.z, 1.45f, 1.25f)
+      signPlacements.add(SignPlacement(pos.x, 3.38f, pos.z + 1.15f, 2.4f, 0.88f, yaw, StreetSignAtlas.TILE_ATM_BOOTH, doubleSided = true))
+    }
+
+    // 3. 3D Street Booths ("বিকাশ/নগদ এজেন্ট বুথ, পুলিশ বক্স, ফার্মেসি ও দোকান")
+    val kioskSpots = listOf(
+      Pair(Vec3(19f, 0f, 18f), StreetSignAtlas.TILE_MOBILE_AGENT),
+      Pair(Vec3(51f, 0f, 26f), StreetSignAtlas.TILE_PHARMACY_STORE),
+      Pair(Vec3(-118f, 0f, -14f), StreetSignAtlas.TILE_MOBILE_AGENT),
+      Pair(Vec3(-100f, 0f, -76f), StreetSignAtlas.TILE_PHARMACY_STORE),
+      Pair(Vec3(-133f, 0f, 96f), StreetSignAtlas.TILE_LOCAL_BAZAR),
+      Pair(Vec3(-70f, 0f, 126f), StreetSignAtlas.TILE_MOBILE_AGENT),
+      Pair(Vec3(-22f, 0f, 178f), StreetSignAtlas.TILE_LOCAL_BAZAR),
+      Pair(Vec3(42f, 0f, 122f), StreetSignAtlas.TILE_PHARMACY_STORE),
+      Pair(Vec3(106f, 0f, 188f), StreetSignAtlas.TILE_MOBILE_AGENT),
+      Pair(Vec3(-202f, 0f, -24f), StreetSignAtlas.TILE_MOBILE_AGENT),
+      Pair(Vec3(-254f, 0f, -94f), StreetSignAtlas.TILE_PHARMACY_STORE),
+      Pair(Vec3(-276f, 0f, 36f), StreetSignAtlas.TILE_LOCAL_BAZAR),
+      Pair(Vec3(-316f, 0f, -44f), StreetSignAtlas.TILE_MOBILE_AGENT),
+      Pair(Vec3(-354f, 0f, 108f), StreetSignAtlas.TILE_POLICE_BOX),
+      Pair(Vec3(52f, 0f, -194f), StreetSignAtlas.TILE_PHARMACY_STORE),
+      Pair(Vec3(124f, 0f, -172f), StreetSignAtlas.TILE_MOBILE_AGENT),
+      Pair(Vec3(224f, 0f, -214f), StreetSignAtlas.TILE_LOCAL_BAZAR),
+      Pair(Vec3(236f, 0f, -38f), StreetSignAtlas.TILE_POLICE_BOX),
+      Pair(Vec3(264f, 0f, 24f), StreetSignAtlas.TILE_MOBILE_AGENT),
+      Pair(Vec3(264f, 0f, 98f), StreetSignAtlas.TILE_PHARMACY_STORE),
+      Pair(Vec3(234f, 0f, 166f), StreetSignAtlas.TILE_LOCAL_BAZAR),
+      Pair(Vec3(-184f, 0f, 140f), StreetSignAtlas.TILE_POLICE_BOX),
+      Pair(Vec3(-12f, 0f, 94f), StreetSignAtlas.TILE_POLICE_BOX),
+      Pair(Vec3(186f, 0f, -14f), StreetSignAtlas.TILE_MOBILE_AGENT),
+    )
+    for ((pos, tile) in kioskSpots) {
+      if (!canPlaceBox(pos.x, pos.z, 1.85f, 1.5f, roadPad = 0.7f)) continue
+      val wallColor = when (tile) {
+        StreetSignAtlas.TILE_POLICE_BOX -> 0xFF1E3A8A
+        StreetSignAtlas.TILE_MOBILE_AGENT -> 0xFFBE185D
+        StreetSignAtlas.TILE_PHARMACY_STORE -> 0xFF065F46
+        else -> 0xFF0E7490
+      }
+      val roofColor = when (tile) {
+        StreetSignAtlas.TILE_POLICE_BOX -> 0xFF0F172A
+        StreetSignAtlas.TILE_MOBILE_AGENT -> 0xFFF59E0B
+        StreetSignAtlas.TILE_PHARMACY_STORE -> 0xFF10B981
+        else -> 0xFFD97706
+      }
+      mb.addBox(pos.x, 0.14f, pos.z, 3.2f, 0.28f, 2.4f, 0xFFCFD8DC)
+      mb.addBox(pos.x, 1.45f, pos.z - 0.15f, 2.9f, 2.35f, 1.9f, wallColor)
+      mb.addBox(pos.x, 1.15f, pos.z + 0.82f, 2.2f, 0.18f, 0.45f, 0xFFE5DED0)
+      mb.addBox(pos.x, 2.75f, pos.z, 3.4f, 0.32f, 2.6f, roofColor)
+      lightsMb.addBox(pos.x, 1.85f, pos.z + 0.85f, 1.8f, 0.7f, 0.08f, 0xFFFFF59D)
+      registerBox(pos.x, pos.z, 1.65f, 1.25f)
+      signPlacements.add(SignPlacement(pos.x, 3.25f, pos.z + 1.18f, 2.65f, 0.92f, 0f, tile, doubleSided = true))
+    }
+
+    // 4. Dense Dhaka Buildings, Residential Houses ("বাড়ি"), Tin-Shed Homes & Alley Shops
+    val houseColors = longArrayOf(
+      0xFFE8DFCA, 0xFFD4E2D4, 0xFFE5B89B, 0xFFCBD9E6, 0xFFD8C4B6,
+      0xFFE2D4E0, 0xFFF2D7D5, 0xFFD5E8D4, 0xFFFAE5D3, 0xFFD6EAF8,
+    )
+    val tinRoofColors = longArrayOf(0xFF008751, 0xFF1565C0, 0xFF8D3B2F, 0xFF546E7A)
+    var placedCount = 0
+    val maxProceduralBuildings = if (extraDetail) 165 else 95
+
+    var gz = -260f
+    while (gz <= 190f && placedCount < maxProceduralBuildings) {
+      var gx = -354f
+      while (gx <= 262f && placedCount < maxProceduralBuildings) {
+        val hash = abs((gx.toInt() * 73856093) xor (gz.toInt() * 19349663))
+        val jx = ((hash % 5) - 2).toFloat() * 0.9f
+        val jz = (((hash / 7) % 5) - 2).toFloat() * 0.9f
+        val cx = gx + jx
+        val cz = gz + jz
+
+        val isOldDhaka = cz >= 92f && cx in -142f..150f
+        val isCommercialHub = (cx in 100f..220f && cz in -135f..95f) ||
+          (cx in -5f..60f && cz in -25f..90f) ||
+          (cx in 25f..170f && cz in -235f..-155f)
+        val isTinShed = !isCommercialHub && (hash % 5 == 0)
+
+        val w = when {
+          isOldDhaka -> 6.8f + (hash % 4).toFloat()
+          isTinShed -> 6.5f + (hash % 3).toFloat()
+          isCommercialHub -> 9.2f + (hash % 5).toFloat()
+          else -> 7.6f + (hash % 4).toFloat()
+        }
+        val d = when {
+          isOldDhaka -> 6.2f + ((hash / 3) % 3).toFloat()
+          isTinShed -> 5.6f + ((hash / 3) % 3).toFloat()
+          else -> 6.8f + ((hash / 5) % 4).toFloat()
+        }
+
+        if (canPlaceBox(cx, cz, w * 0.5f, d * 0.5f, roadPad = 1.0f)) {
+          val col = houseColors[hash % houseColors.size]
+          if (isTinShed) {
+            // Iconic Bangladeshi semi-pucca Tin-Shed Home ("টিনশেড বাড়ি")
+            val h = 3.4f + (hash % 2) * 0.5f
+            val roofCol = tinRoofColors[(hash / 11) % tinRoofColors.size]
+            mb.addBox(cx, 0.16f, cz, w + 0.6f, 0.32f, d + 0.6f, 0xFFCFD8DC)
+            mb.addBox(cx, 0.32f + h * 0.5f, cz, w, h, d, col)
+            mb.addBox(cx, 0.32f + h + 0.18f, cz, w + 0.9f, 0.28f, d + 0.9f, roofCol)
+            mb.addCone(cx, 0.32f + h + 0.95f, cz, minOf(w, d) * 0.62f, 1.35f, 4, roofCol)
+            mb.addBox(cx, 1.35f, cz + d * 0.5f + 0.05f, 1.3f, 2.1f, 0.12f, 0xFF4E342E)
+            if (extraDetail) {
+              lightsMb.addBox(cx - w * 0.28f, 2.0f, cz + d * 0.5f + 0.06f, 1.1f, 0.9f, 0.1f, 0xFFFFE57F)
+            }
+          } else {
+            val h = when {
+              isCommercialHub -> 14f + (hash % 15).toFloat()
+              isOldDhaka -> 7.5f + (hash % 7).toFloat()
+              else -> 7.0f + (hash % 10).toFloat()
+            }
+            mb.addBox(cx, h * 0.5f, cz, w, h, d, col)
+            mb.addBox(cx, h + 0.28f, cz, w + 0.45f, 0.56f, d + 0.45f, 0xFF90A4AE)
+            // Rooftop water tank
+            val tankColor = if (hash % 2 == 0) 0xFF1E88E5 else 0xFF212121
+            mb.addCylinder(cx + w * 0.22f, h + 1.35f, cz - d * 0.18f, 0.78f, 0.78f, 1.5f, 8, tankColor)
+            // Ground-floor shop shutters or residential veranda balconies
+            if (isOldDhaka || (hash % 3 == 0)) {
+              val awningCol = if (hash % 2 == 0) 0xFF008751 else 0xFFD92B3A
+              mb.addBox(cx, 3.05f, cz + d * 0.5f + 0.48f, w * 0.76f, 0.2f, 0.95f, awningCol)
+              mb.addBox(cx, 1.4f, cz + d * 0.5f + 0.05f, w * 0.66f, 2.4f, 0.12f, 0xFF455A64)
+            } else {
+              // Residential house balconies & gate pillars
+              mb.addBox(cx, 4.4f, cz + d * 0.5f + 0.42f, w * 0.52f, 0.85f, 0.85f, 0xFFEFEBE9)
+              mb.addBox(cx, 1.4f, cz + d * 0.5f + 0.05f, 1.5f, 2.4f, 0.12f, 0xFF37474F)
+            }
+            if (extraDetail) {
+              if (h >= 19f) {
+                mb.addBox(cx, h * 0.56f, cz, w + 0.2f, h * 0.48f, d + 0.2f, 0xFF29627A)
+                lightsMb.addBox(cx - w * 0.2f, h + 2.4f, cz + d * 0.2f, 0.4f, 0.4f, 0.4f, 0xFFFF5252)
+              }
+              var wy = 4.2f
+              while (wy < h - 1.4f) {
+                lightsMb.addBox(cx, wy, cz + d * 0.5f + 0.06f, w * 0.62f, 0.85f, 0.1f, 0xFFFFE57F)
+                lightsMb.addBox(cx, wy, cz - d * 0.5f - 0.06f, w * 0.62f, 0.85f, 0.1f, 0xFFFFE57F)
+                wy += 3.6f
+              }
+              // Wall posters & shop boards on selected alley buildings
+              if (hash % 4 == 0) {
+                val wallTile = when ((hash / 13) % 5) {
+                  0 -> StreetSignAtlas.TILE_ELECTION_POSTER
+                  1 -> StreetSignAtlas.TILE_WALL_POSTER_CLUSTER
+                  2 -> StreetSignAtlas.TILE_COACHING_BANNER
+                  3 -> StreetSignAtlas.TILE_JULY_GRAFFITI_1
+                  else -> StreetSignAtlas.TILE_JULY_GRAFFITI_2
+                }
+                signPlacements.add(
+                  SignPlacement(
+                    x = cx,
+                    y = 2.0f,
+                    z = cz + d * 0.5f + 0.08f,
+                    width = minOf(w * 0.7f, 4.6f),
+                    height = 2.0f,
+                    yawRad = 0f,
+                    tileIdx = wallTile,
+                    doubleSided = false,
+                  ),
+                )
+              }
+            }
+          }
+          registerBox(cx, cz, w * 0.5f, d * 0.5f)
+          placedCount++
+        }
+        gx += 16f
+      }
+      gz += 16f
+    }
+
+    // 5. Expanded Dhaka Roadside Trees (Krishnachura & Banyan/Neem)
+    var treeCount = 0
+    var tz = -255f
+    while (tz <= 192f && treeCount < 85) {
+      var tx = -352f
+      while (tx <= 264f && treeCount < 85) {
+        val thash = abs((tx.toInt() * 297121507) xor (tz.toInt() * 486187739))
+        val cx = tx + ((thash % 7) - 3).toFloat() * 0.8f
+        val cz = tz + (((thash / 5) % 7) - 3).toFloat() * 0.8f
+        if (canPlaceBox(cx, cz, 1.35f, 1.35f, roadPad = 1.0f)) {
+          mb.addCylinder(cx, 1.8f, cz, 0.24f, 0.36f, 3.6f, 6, 0xFF5D4037)
+          val canopyColor = if (thash % 4 == 0) 0xFFE53935 else 0xFF2E7D32
+          mb.addDome(cx, 3.4f, cz, 2.1f, 7, 3, canopyColor)
+          registerBox(cx, cz, 0.45f, 0.45f)
+          treeCount++
+        }
+        tx += 28f
+      }
+      tz += 28f
     }
   }
 }
