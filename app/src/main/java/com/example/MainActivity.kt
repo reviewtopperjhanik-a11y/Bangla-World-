@@ -628,6 +628,7 @@ fun BanglaWorldScreen(
         onBuyOrSpawnVehicle = { type, useGems -> viewModel.buyOrSpawnVehicle(type, useGems) },
         onUpgradeSpeed = { viewModel.upgradeVehicleSpeed() },
         onPropertyAction = { prop, useGems -> viewModel.buyOrTravelToProperty(prop, useGems) },
+        onSelectCharacterHero = { viewModel.selectCharacterHero(it) },
         onBuyOrEquipOutfit = { viewModel.buyOrEquipOutfit(it) },
         onClose = { viewModel.openModal(HudModal.NONE) },
       )

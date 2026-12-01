@@ -478,7 +478,7 @@ fun GameLobbyOverlay(
           LobbyMenuButton(
             icon = Icons.Default.Checkroom,
             title = "ক্যারেক্টার",
-            subtitle = state.equippedOutfit.titleBn,
+            subtitle = if (state.useGlbCharacter) state.equippedCharacter.titleBn else state.equippedOutfit.titleBn,
             accent = BanglaGold,
             testTag = "lobby_character_button",
             onClick = onOpenCharacter,

@@ -1,10 +1,12 @@
 package com.example.engine
 
+import android.content.Context
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.game.BanglaWorldCatalog
 import com.example.game.CameraShowcaseMode
+import com.example.game.CharacterHero
 import com.example.game.CustomCityPackData
 import com.example.game.GraphicsQuality
 import com.example.game.MissionDefinition
@@ -14,6 +16,8 @@ import com.example.game.WeaponType
 import com.example.game.WeatherMode
 import com.example.game.WorldZone
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
@@ -197,6 +201,7 @@ sealed class EngineCommand {
 }
 
 class BanglaWorldRenderer(
+  private val context: Context? = null,
   private val onTelemetry: (EngineTelemetry) -> Unit,
 ) : GLSurfaceView.Renderer {
 
@@ -255,7 +260,17 @@ class BanglaWorldRenderer(
   @Volatile var graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM
   @Volatile var cameraShowcaseMode: CameraShowcaseMode = CameraShowcaseMode.INTRO_FLYOVER
   @Volatile var equippedOutfit: OutfitType = OutfitType.CASUAL
+  @Volatile var equippedCharacter: CharacterHero = CharacterHero.HERO_1
+  @Volatile var useGlbCharacter: Boolean = true
   @Volatile var equippedWeapon: WeaponType = WeaponType.FIST
+
+  private var glbModel: GlbCharacterModel? = null
+  private var loadedGlbHero: CharacterHero? = null
+  private var loadingGlbHero: CharacterHero? = null
+  private val glbLoaderExecutor = Executors.newSingleThreadExecutor()
+  private val pendingGlbAsset = AtomicReference<Pair<CharacterHero, GlbPreparedAsset>?>(null)
+  private var playerMoveSpeedRatio: Float = 0f
+  private var isPlayerAirborne: Boolean = false
   @Volatile var wantedStars: Int = 0
   @Volatile var isWasted: Boolean = false
   @Volatile var unlockedZones: Set<WorldZone> = setOf(WorldZone.DHAKA)
@@ -614,6 +629,11 @@ class BanglaWorldRenderer(
     vehicleMeshes = DynamicMeshFactory.buildAllVehicleMeshes()
     vehicleDecalMeshes = StreetSignAtlas.buildVehicleDecalMeshes()
     playerMeshes = DynamicMeshFactory.buildPlayerMeshSet()
+    glbModel = null
+    loadedGlbHero = null
+    loadingGlbHero = null
+    pendingGlbAsset.set(null)
+    ensureGlbCharacterReady()
     metroTrainMesh = DynamicMeshFactory.buildMetroTrainMesh()
     beaconMesh = DynamicMeshFactory.buildBeaconMesh()
     rainDropMesh = DynamicMeshFactory.buildRainDropMesh()
@@ -677,6 +697,7 @@ class BanglaWorldRenderer(
     rainMix += (targetRain - rainMix) * minOf(1f, dt * 2.2f)
 
     processCommands()
+    ensureGlbCharacterReady()
     val stepResult = updateSimulation(dt)
     renderScene()
 
@@ -1105,6 +1126,8 @@ class BanglaWorldRenderer(
     val vIdx = currentVehicleIdx
     if (!isGameplayActive || isWasted) {
       walkCycle = 0f
+      playerMoveSpeedRatio = 0f
+      isPlayerAirborne = false
     } else if (ridingMetro) {
       playerPos.x = METRO_TRACK_X
       playerPos.y = METRO_DECK_Y + 0.9f
@@ -1290,6 +1313,8 @@ class BanglaWorldRenderer(
         playerPos.z = v.pos.z
         playerYaw = v.yawRad
         speedKmh = (abs(v.speed) * 3.0f).toInt()
+        playerMoveSpeedRatio = 0f
+        isPlayerAirborne = false
         if (!v.type.usesFuel && abs(v.speed) > 0.6f) {
           walkCycle += dt * abs(v.speed) * 1.1f
         }
@@ -1350,10 +1375,12 @@ class BanglaWorldRenderer(
           }
         }
         walkCycle += dt * moveSpeed * 1.15f
+        playerMoveSpeedRatio = (moveSpeed / 11.5f).coerceIn(0f, 1f)
         staminaDelta = -dt * 0.9f
         speedKmh = (moveSpeed * 2.1f).toInt()
       } else {
         walkCycle = 0f
+        playerMoveSpeedRatio = 0f
         if (aimModeActive) {
           playerYaw = Math3D.lerpAngle(playerYaw, camYawOffset, dt * 11f)
         }
@@ -1371,6 +1398,7 @@ class BanglaWorldRenderer(
         playerPos.y = ground
         playerVelY = 0f
       }
+      isPlayerAirborne = playerPos.y > ground + 0.22f
     }
 
     // 5. Camera controller: Intro Flyover, Lobby Character Orbit, or Gameplay Orbit
@@ -2377,6 +2405,33 @@ class BanglaWorldRenderer(
     return if (x > 450f) Vec3(580f, 0f, z.coerceIn(720f, 960f)) else Vec3(-108f, 0f, 198f)
   }
 
+  private fun ensureGlbCharacterReady() {
+    val ctx = context ?: return
+    if (!useGlbCharacter) return
+
+    pendingGlbAsset.getAndSet(null)?.let { (hero, prepared) ->
+      glbModel?.dispose()
+      glbModel = GlbCharacterModel.uploadToGpu(prepared)
+      loadedGlbHero = hero
+      if (loadingGlbHero == hero) {
+        loadingGlbHero = null
+      }
+    }
+
+    val targetHero = equippedCharacter
+    if (loadedGlbHero != targetHero && loadingGlbHero != targetHero) {
+      loadingGlbHero = targetHero
+      glbLoaderExecutor.execute {
+        val prepared = GlbCharacterModel.prepareFromAsset(ctx, targetHero.assetPath)
+        if (prepared != null) {
+          pendingGlbAsset.set(targetHero to prepared)
+        } else if (loadingGlbHero == targetHero) {
+          loadingGlbHero = null
+        }
+      }
+    }
+  }
+
   private fun zoneAt(x: Float, z: Float): WorldZone = DhakaWorldBuilder.zoneForCoord(x, z)
 
   private fun renderScene() {
@@ -2592,38 +2647,84 @@ class BanglaWorldRenderer(
       }
     }
 
-    // Draw Player (on foot OR seated on Bicycle / Rickshaw)
+    // Draw Player (3D GLB Hero Character OR Fallback Procedural Outfit, on foot OR seated on Bicycle / Rickshaw)
     val currVeh = currentVehicleIdx?.let { worldVehicles[it].type }
     if (!ridingMetro && (currVeh == null || currVeh == VehicleType.BICYCLE || currVeh == VehicleType.RICKSHAW)) {
       var px = playerPos.x
       var py = playerPos.y
       var pz = playerPos.z
+      val activeGlb = if (useGlbCharacter) glbModel else null
       if (currVeh == VehicleType.BICYCLE) {
         px += sin(playerYaw) * (-0.34f)
         pz += cos(playerYaw) * (-0.34f)
-        py += 0.50f
+        py += if (activeGlb != null) 0.36f else 0.50f
       } else if (currVeh == VehicleType.RICKSHAW) {
         px += sin(playerYaw) * 0.34f
         pz += cos(playerYaw) * 0.34f
-        py += 0.46f
+        py += if (activeGlb != null) 0.32f else 0.46f
       }
       val effectiveWalk = if (punchAnimTimer > 0f) walkCycle + punchAnimTimer * 18f else walkCycle
-      drawCharacter(
-        px,
-        py,
-        pz,
-        playerYaw,
-        effectiveWalk,
-        equippedOutfit.shirtHex,
-        equippedOutfit.pantsHex,
-        equippedOutfit.hasHelmet,
-        seatedMode = currVeh,
-      )
-      if (currVeh == null && equippedWeapon != WeaponType.FIST && !isWasted) {
-        val wx = px + cos(playerYaw) * 0.38f + sin(playerYaw) * 0.24f
-        val wz = pz - sin(playerYaw) * 0.38f + cos(playerYaw) * 0.24f
-        val gunScale = if (equippedWeapon == WeaponType.RPG || equippedWeapon == WeaponType.ASSAULT_RIFLE) 1.45f else 1.0f
-        drawScaledAt(weaponMesh, wx, py + 1.16f, wz, playerYaw, gunScale, emissive = 0f, tint = floatArrayOf(1f, 1f, 1f))
+
+      if (activeGlb != null) {
+        activeGlb.updatePoseAndSkin(
+          shaderTimeSec = shaderTimeSec,
+          walkCycle = effectiveWalk,
+          moveSpeedRatio = playerMoveSpeedRatio,
+          isAirborne = isPlayerAirborne,
+          seatedMode = currVeh,
+          equippedWeapon = equippedWeapon,
+          isAiming = aimModeActive,
+          punchAnimTimer = punchAnimTimer,
+        )
+        GLES20.glUseProgram(texturedShader.programId)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glUniform1i(texturedShader.uTextureLoc, 0)
+        GLES20.glUniform3f(texturedShader.uLightDirLoc, lx, ly, lz)
+        GLES20.glUniform3f(texturedShader.uSunColorLoc, sunR, sunG, sunB)
+        GLES20.glUniform3f(texturedShader.uAmbientColorLoc, ambR, ambG, ambB)
+        GLES20.glUniform3f(texturedShader.uFogColorLoc, skyR, skyG, skyB)
+        GLES20.glUniform1f(texturedShader.uFogDensityLoc, activeFogDensity)
+        GLES20.glUniform1f(texturedShader.uEmissiveLoc, if (isNight) 0.14f else 0.04f)
+
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, px, py, pz)
+        if (abs(playerYaw) > 0.0001f) {
+          Matrix.rotateM(modelMatrix, 0, Math.toDegrees(playerYaw.toDouble()).toFloat(), 0f, 1f, 0f)
+        }
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(texturedShader.uMvpLoc, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(texturedShader.uModelLoc, 1, false, modelMatrix, 0)
+        activeGlb.draw(texturedShader)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        GLES20.glUseProgram(shader.programId)
+
+        if (currVeh == null && equippedWeapon != WeaponType.FIST && !isWasted) {
+          val lxHand = activeGlb.rightHandLocalPos.x
+          val lyHand = activeGlb.rightHandLocalPos.y
+          val lzHand = activeGlb.rightHandLocalPos.z
+          val wx = px + lxHand * cos(playerYaw) + lzHand * sin(playerYaw)
+          val wz = pz - lxHand * sin(playerYaw) + lzHand * cos(playerYaw)
+          val gunScale = if (equippedWeapon == WeaponType.RPG || equippedWeapon == WeaponType.ASSAULT_RIFLE) 1.45f else 1.0f
+          drawScaledAt(weaponMesh, wx, py + lyHand, wz, playerYaw, gunScale, emissive = 0f, tint = floatArrayOf(1f, 1f, 1f))
+        }
+      } else {
+        drawCharacter(
+          px,
+          py,
+          pz,
+          playerYaw,
+          effectiveWalk,
+          equippedOutfit.shirtHex,
+          equippedOutfit.pantsHex,
+          equippedOutfit.hasHelmet,
+          seatedMode = currVeh,
+        )
+        if (currVeh == null && equippedWeapon != WeaponType.FIST && !isWasted) {
+          val wx = px + cos(playerYaw) * 0.38f + sin(playerYaw) * 0.24f
+          val wz = pz - sin(playerYaw) * 0.38f + cos(playerYaw) * 0.24f
+          val gunScale = if (equippedWeapon == WeaponType.RPG || equippedWeapon == WeaponType.ASSAULT_RIFLE) 1.45f else 1.0f
+          drawScaledAt(weaponMesh, wx, py + 1.16f, wz, playerYaw, gunScale, emissive = 0f, tint = floatArrayOf(1f, 1f, 1f))
+        }
       }
     }
 

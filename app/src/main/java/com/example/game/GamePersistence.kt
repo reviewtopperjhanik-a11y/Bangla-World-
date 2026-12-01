@@ -48,6 +48,12 @@ class GamePersistence(context: Context) {
         ?.let { runCatching { OutfitType.valueOf(it) }.getOrNull() }
         ?: OutfitType.CASUAL
 
+    val equippedCharacter =
+      prefs.getString("equipped_character", CharacterHero.HERO_1.name)
+        ?.let { runCatching { CharacterHero.valueOf(it) }.getOrNull() }
+        ?: CharacterHero.HERO_1
+    val useGlbCharacter = prefs.getBoolean("use_glb_character", true)
+
     val zones =
       prefs.getStringSet("unlocked_zones", null)
         ?.mapNotNull { runCatching { WorldZone.valueOf(it) }.getOrNull() }
@@ -91,6 +97,8 @@ class GamePersistence(context: Context) {
       equippedWeapon = equippedWeapon,
       unlockedOutfits = outfits,
       equippedOutfit = equippedOutfit,
+      equippedCharacter = equippedCharacter,
+      useGlbCharacter = useGlbCharacter,
       ownedProperties = ownedProperties,
       unlockedZones = zones,
       installedPackIds = installedPackIds,
@@ -119,6 +127,8 @@ class GamePersistence(context: Context) {
       .putString("equipped_weapon", state.equippedWeapon.name)
       .putStringSet("unlocked_outfits", state.unlockedOutfits.map { it.name }.toSet())
       .putString("equipped_outfit", state.equippedOutfit.name)
+      .putString("equipped_character", state.equippedCharacter.name)
+      .putBoolean("use_glb_character", state.useGlbCharacter)
       .putStringSet("owned_properties", state.ownedProperties)
       .putStringSet("unlocked_zones", state.unlockedZones.map { it.name }.toSet())
       .putStringSet("installed_pack_ids", state.installedPackIds)
@@ -147,6 +157,8 @@ data class SavedProgress(
   val equippedWeapon: WeaponType,
   val unlockedOutfits: Set<OutfitType>,
   val equippedOutfit: OutfitType,
+  val equippedCharacter: CharacterHero,
+  val useGlbCharacter: Boolean,
   val ownedProperties: Set<String>,
   val unlockedZones: Set<WorldZone>,
   val installedPackIds: Set<String>,

@@ -79,6 +79,16 @@ enum class OutfitType(
   DELIVERY_RIDER("রাইডার ও পাইলট", "রাইডিং জ্যাকেট ও সেফটি হেলমেট", 800, 0xFFD92B3A, 0xFF212429, 0xFFF4B400, hasHelmet = true),
 }
 
+enum class CharacterHero(
+  val titleBn: String,
+  val subtitleBn: String,
+  val assetPath: String,
+) {
+  HERO_1("ক্যারেক্টার ১", "আপনার আপলোড করা ৩ডি হিরো ১", "characters/model_1.glb"),
+  HERO_2("ক্যারেক্টার ২", "আপনার আপলোড করা ৩ডি হিরো ২", "characters/model_2.glb"),
+  HERO_3("ক্যারেক্টার ৩", "আপনার আপলোড করা ৩ডি হিরো ৩", "characters/model_3.glb"),
+}
+
 enum class CameraShowcaseMode {
   INTRO_FLYOVER,
   LOBBY_ORBIT,
@@ -267,6 +277,8 @@ data class GameUiState(
   val equippedWeapon: WeaponType = WeaponType.FIST,
   val unlockedOutfits: Set<OutfitType> = setOf(OutfitType.CASUAL),
   val equippedOutfit: OutfitType = OutfitType.CASUAL,
+  val equippedCharacter: CharacterHero = CharacterHero.HERO_1,
+  val useGlbCharacter: Boolean = true,
   val ownedProperties: Set<String> = emptySet(),
   val unlockedZones: Set<WorldZone> = setOf(WorldZone.DHAKA),
   val installedPackIds: Set<String> = setOf(BuiltInMapPackCatalog.BASE_PACK_ID),

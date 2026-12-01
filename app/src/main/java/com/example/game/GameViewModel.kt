@@ -64,6 +64,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         equippedWeapon = saved.equippedWeapon,
         unlockedOutfits = saved.unlockedOutfits,
         equippedOutfit = saved.equippedOutfit,
+        equippedCharacter = saved.equippedCharacter,
+        useGlbCharacter = saved.useGlbCharacter,
         ownedProperties = saved.ownedProperties,
         unlockedZones = saved.unlockedZones,
         installedPackIds = installedPackIds,
@@ -81,7 +83,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       )
     }
 
-    renderer = BanglaWorldRenderer { telemetry ->
+    renderer = BanglaWorldRenderer(application) { telemetry ->
       handleTelemetry(telemetry)
     }
     syncRendererFromState(_uiState.value)
@@ -189,6 +191,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   private fun syncRendererFromState(state: GameUiState) {
     renderer.graphicsQuality = state.graphicsQuality
     renderer.equippedOutfit = state.equippedOutfit
+    renderer.equippedCharacter = state.equippedCharacter
+    renderer.useGlbCharacter = state.useGlbCharacter
     renderer.equippedWeapon = state.equippedWeapon
     renderer.wantedStars = state.wantedStars
     renderer.isWasted = state.isWasted
@@ -1106,23 +1110,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun selectCharacterHero(hero: CharacterHero) {
+    sound.playCoinOrMissionComplete()
+    renderer.equippedCharacter = hero
+    renderer.useGlbCharacter = true
+    _uiState.update {
+      val updated = it.copy(
+        equippedCharacter = hero,
+        useGlbCharacter = true,
+        toastMessage = "${hero.titleBn} (৩ডি মডেল) সিলেক্ট করা হয়েছে!",
+      )
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
   fun buyOrEquipOutfit(outfit: OutfitType) {
     val curr = _uiState.value
     if (curr.unlockedOutfits.contains(outfit)) {
       renderer.equippedOutfit = outfit
+      renderer.useGlbCharacter = false
       _uiState.update {
-        val updated = it.copy(equippedOutfit = outfit, toastMessage = "${outfit.titleBn} পরা হয়েছে!")
+        val updated = it.copy(
+          equippedOutfit = outfit,
+          useGlbCharacter = false,
+          toastMessage = "${outfit.titleBn} পরা হয়েছে!",
+        )
         persistence.saveState(updated, lastDailyDay)
         updated
       }
     } else if (curr.taka >= outfit.priceTaka) {
       sound.playCoinOrMissionComplete()
       renderer.equippedOutfit = outfit
+      renderer.useGlbCharacter = false
       _uiState.update {
         val updated = it.copy(
           taka = it.taka - outfit.priceTaka,
           unlockedOutfits = it.unlockedOutfits + outfit,
           equippedOutfit = outfit,
+          useGlbCharacter = false,
           toastMessage = "${outfit.titleBn} কেনা ও পরা হয়েছে!",
         )
         persistence.saveState(updated, lastDailyDay)

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.game.BanglaWorldCatalog
 import com.example.game.BuiltInMapPackCatalog
+import com.example.game.CharacterHero
 import com.example.game.GameUiState
 import com.example.game.GraphicsQuality
 import com.example.game.HudModal
@@ -232,12 +234,13 @@ fun GarageAndOutfitModal(
   onBuyOrSpawnVehicle: (VehicleType, Boolean) -> Unit,
   onUpgradeSpeed: () -> Unit,
   onPropertyAction: (PropertyDefinition, Boolean) -> Unit,
+  onSelectCharacterHero: (CharacterHero) -> Unit,
   onBuyOrEquipOutfit: (OutfitType) -> Unit,
   onClose: () -> Unit,
 ) {
   var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
   ModalContainer(
-    title = "গ্যারেজ, বাড়ি ও পোশাক • ৳${state.taka} | \uD83E\uDE99${state.coins} | \uD83D\uDC8E${state.gems}",
+    title = "গ্যারেজ, বাড়ি ও ক্যারেক্টার • ৳${state.taka} | \uD83E\uDE99${state.coins} | \uD83D\uDC8E${state.gems}",
     onClose = onClose,
   ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -248,7 +251,7 @@ fun GarageAndOutfitModal(
       ) {
         Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("যানবাহন") })
         Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("বাড়ি ও রিসোর্ট") })
-        Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("পোশাক") })
+        Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("ক্যারেক্টার") })
       }
       Spacer(Modifier.height(10.dp))
       when (selectedTab) {
@@ -397,9 +400,67 @@ fun GarageAndOutfitModal(
         }
         else -> {
           LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+              Text(
+                text = "৩ডি হিরো ক্যারেক্টার (আপনার আপলোড করা মডেল)",
+                style = MaterialTheme.typography.titleSmall,
+                color = BanglaGold,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+            items(CharacterHero.entries) { hero ->
+              val selected = state.useGlbCharacter && state.equippedCharacter == hero
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) Color(0xFF183629) else Color(0xFF1E2D26),
+                border = androidx.compose.foundation.BorderStroke(
+                  1.dp,
+                  if (selected) BanglaGold else HudBorder,
+                ),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(14.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                      imageVector = Icons.Default.Person,
+                      contentDescription = hero.titleBn,
+                      tint = if (selected) BanglaGold else BanglaEmerald,
+                      modifier = Modifier.size(30.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                      Text(hero.titleBn, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                      Text(hero.subtitleBn, style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+                    }
+                  }
+                  Button(
+                    onClick = { onSelectCharacterHero(hero) },
+                    colors = ButtonDefaults.buttonColors(
+                      containerColor = if (selected) BanglaGold else BanglaEmerald,
+                      contentColor = if (selected) Color.Black else Color.White,
+                    ),
+                    modifier = Modifier.height(48.dp).testTag("select_character_${hero.name}"),
+                  ) {
+                    Text(if (selected) "নির্বাচিত" else "সিলেক্ট করুন", fontWeight = FontWeight.Bold)
+                  }
+                }
+              }
+            }
+            item {
+              Spacer(Modifier.height(4.dp))
+              Text(
+                text = "ক্লাসিক পোশাক স্টাইল (বিকল্প ব্লক ক্যারেক্টার)",
+                style = MaterialTheme.typography.titleSmall,
+                color = HudTextSecondary,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
             items(OutfitType.entries) { outfit ->
               val owned = state.unlockedOutfits.contains(outfit)
-              val equipped = state.equippedOutfit == outfit
+              val equipped = !state.useGlbCharacter && state.equippedOutfit == outfit
               Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF1E2D26)) {
                 Row(
                   modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -420,14 +481,14 @@ fun GarageAndOutfitModal(
                       },
                       contentColor = if (equipped) Color.Black else Color.White,
                     ),
-                    modifier = Modifier.height(44.dp).testTag("outfit_btn_${outfit.name}"),
+                    modifier = Modifier.height(48.dp).testTag("outfit_btn_${outfit.name}"),
                   ) {
                     Text(
                       when {
                         equipped -> "পরা আছে"
                         owned -> "পরুন"
                         else -> "৳${outfit.priceTaka}"
-                      }
+                      },
                     )
                   }
                 }

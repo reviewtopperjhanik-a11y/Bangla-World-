@@ -87,8 +87,9 @@ fun RewardsAndProfileModal(
                 Spacer(Modifier.width(10.dp))
                 Column {
                   Text(state.playerRankTitleBn, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                  val charName = if (state.useGlbCharacter) state.equippedCharacter.titleBn else state.equippedOutfit.titleBn
                   Text(
-                    "লেভেল ${state.level} • XP ${state.xp}/$nextLevelXp • ${state.equippedOutfit.titleBn}",
+                    "লেভেল ${state.level} • XP ${state.xp}/$nextLevelXp • $charName",
                     style = MaterialTheme.typography.labelSmall,
                     color = BanglaGold,
                   )
