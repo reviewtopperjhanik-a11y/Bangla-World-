@@ -666,6 +666,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun finishIntro() {
+    renderer.camYawOffset = _uiState.value.playerYawRad + 0.35f
+    renderer.camPitch = 0.24f
     _uiState.update { curr ->
       val updated = curr.copy(showIntroOverlay = false)
       syncCameraShowcaseMode(updated)
@@ -674,6 +676,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun dismissWelcome() {
+    renderer.camYawOffset = _uiState.value.playerYawRad
+    renderer.camPitch = 0.34f
     _uiState.update { curr ->
       val updated = curr.copy(
         showIntroOverlay = false,
@@ -688,11 +692,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun returnToLobby() {
     renderer.fireInput = false
     renderer.aimModeActive = false
+    renderer.sprintActive = false
+    renderer.camYawOffset = _uiState.value.playerYawRad + 0.35f
+    renderer.camPitch = 0.24f
     _uiState.update { curr ->
       val updated = curr.copy(
         showIntroOverlay = false,
         showWelcomeOverlay = true,
         isAiming = false,
+        sprintMode = false,
         activeModal = HudModal.NONE,
       )
       syncCameraShowcaseMode(updated)
@@ -703,12 +711,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun replayIntro() {
     renderer.fireInput = false
     renderer.aimModeActive = false
+    renderer.sprintActive = false
     renderer.commandQueue.add(EngineCommand.RestartIntro)
     _uiState.update { curr ->
       val updated = curr.copy(
         showIntroOverlay = true,
         showWelcomeOverlay = true,
         isAiming = false,
+        sprintMode = false,
         activeModal = HudModal.NONE,
       )
       syncCameraShowcaseMode(updated)
@@ -752,6 +762,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun setNitroBoost(active: Boolean) {
     renderer.nitroBoostActive = active
     _uiState.update { it.copy(nitroBoostActive = active) }
+  }
+
+  fun toggleSprintMode() {
+    val next = !renderer.sprintActive
+    renderer.sprintActive = next
+    _uiState.update { it.copy(sprintMode = next) }
+  }
+
+  fun setSprintMode(active: Boolean) {
+    renderer.sprintActive = active
+    _uiState.update { it.copy(sprintMode = active) }
+  }
+
+  fun resetCamera() {
+    renderer.camYawOffset = _uiState.value.playerYawRad
+    renderer.camPitch = 0.34f
   }
 
   fun toggleAimMode() {

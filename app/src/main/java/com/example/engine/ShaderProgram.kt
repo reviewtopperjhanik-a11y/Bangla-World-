@@ -153,6 +153,14 @@ class ShaderProgram {
         return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
       }
 
+      vec3 filmicGrade(vec3 col) {
+        vec3 c = max(col, vec3(0.0)) * 1.12;
+        vec3 mapped = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+        float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+        vec3 naturalCol = mix(vec3(luma), mapped, 0.79);
+        return pow(clamp(naturalCol, 0.0, 1.0), vec3(1.06));
+      }
+
       void main() {
         vec3 lightDir = normalize(uLightDir);
 
@@ -164,9 +172,9 @@ class ShaderProgram {
 
           // Sun / Moon disc + soft atmospheric halo
           float sunDot = max(dot(dir, lightDir), 0.0001);
-          vec3 discColor = mix(vec3(1.0, 0.94, 0.78), vec3(0.84, 0.90, 1.0), uNightFactor);
-          skyCol += discColor * pow(sunDot, 12.0) * (0.28 * (1.0 - 0.5 * uRainMix));
-          skyCol += discColor * smoothstep(0.9965, 0.9992, sunDot) * (1.1 - 0.85 * uRainMix);
+          vec3 discColor = mix(vec3(1.0, 0.93, 0.76), vec3(0.84, 0.90, 1.0), uNightFactor);
+          skyCol += discColor * pow(sunDot, 12.0) * (0.26 * (1.0 - 0.5 * uRainMix));
+          skyCol += discColor * smoothstep(0.9965, 0.9992, sunDot) * (1.05 - 0.80 * uRainMix);
 
           // Procedural drifting clouds (day/sunset)
           if (h > 0.04 && uNightFactor < 0.85) {
@@ -174,8 +182,8 @@ class ShaderProgram {
             float c1 = valueNoise(cloudUv);
             float c2 = valueNoise(cloudUv * 2.3 + vec2(4.1, 7.2));
             float cloud = smoothstep(0.54, 0.82, c1 * 0.65 + c2 * 0.35);
-            vec3 cloudTint = mix(vec3(0.98, 0.98, 1.0), uSunColor * 0.85 + vec3(0.25), 0.35);
-            skyCol = mix(skyCol, cloudTint, cloud * 0.42 * (1.0 - uNightFactor) * (1.0 - 0.55 * uRainMix));
+            vec3 cloudTint = mix(vec3(0.95, 0.95, 0.96), uSunColor * 0.82 + vec3(0.22), 0.35);
+            skyCol = mix(skyCol, cloudTint, cloud * 0.40 * (1.0 - uNightFactor) * (1.0 - 0.55 * uRainMix));
           }
 
           // Twinkling stars at night
@@ -189,7 +197,7 @@ class ShaderProgram {
             }
           }
 
-          gl_FragColor = vec4(skyCol, 1.0);
+          gl_FragColor = vec4(filmicGrade(skyCol), 1.0);
           return;
         }
 
@@ -209,15 +217,15 @@ class ShaderProgram {
           float wDiff = max(dot(wn, lightDir), 0.0);
           float fresnel = pow(max(1.0 - max(dot(wn, viewDir), 0.0), 0.0001), 2.8);
           float sunGlint = pow(max(dot(wn, halfVec), 0.0001), 72.0);
-          float foam = smoothstep(1.15, 1.75, w1 + w2) * 0.14;
+          float foam = smoothstep(1.15, 1.75, w1 + w2) * 0.12;
 
-          vec3 waterLit = base * (uAmbientColor * 0.95 + uSunColor * wDiff * 0.65) + base * uEmissive;
-          waterLit = mix(waterLit, uFogColor * 0.92 + vec3(0.05, 0.09, 0.12), clamp(fresnel * 0.72, 0.0, 0.78));
-          waterLit += (uSunColor + vec3(0.15)) * sunGlint * (0.95 - 0.6 * uRainMix) + vec3(foam);
+          vec3 waterLit = base * (uAmbientColor * 0.92 + uSunColor * wDiff * 0.62) + base * uEmissive;
+          waterLit = mix(waterLit, uFogColor * 0.90 + vec3(0.04, 0.07, 0.10), clamp(fresnel * 0.72, 0.0, 0.78));
+          waterLit += (uSunColor + vec3(0.12)) * sunGlint * (0.85 - 0.55 * uRainMix) + vec3(foam);
 
           float fogDistW = max(vViewDist, 0.0) * uFogDensity;
           float fogFactorW = clamp(1.0 - exp(-(fogDistW * fogDistW)), 0.0, 1.0);
-          gl_FragColor = vec4(mix(waterLit, uFogColor, fogFactorW), 1.0);
+          gl_FragColor = vec4(filmicGrade(mix(waterLit, uFogColor, fogFactorW)), 1.0);
           return;
         }
 
@@ -237,22 +245,22 @@ class ShaderProgram {
               // Road Asphalt grain + monsoon rain puddle reflections
               float grit = valueNoise(xzWrapped * 3.8);
               float puddle = smoothstep(0.46, 0.74, valueNoise(xzWrapped * 0.22));
-              float dryTone = mix(0.90, 1.08, grit);
-              float wetTone = mix(0.68, 0.52, puddle);
+              float dryTone = mix(0.88, 1.06, grit);
+              float wetTone = mix(0.66, 0.50, puddle);
               base *= mix(dryTone, wetTone, uRainMix);
-              specStrength = mix(0.06, 0.18 + puddle * 0.52, uRainMix);
+              specStrength = mix(0.05, 0.18 + puddle * 0.50, uRainMix);
               specPower = mix(16.0, 64.0, puddle * uRainMix);
             } else if (base.g > base.r * 1.12 && base.g > base.b * 1.12) {
-              // Lush Grass & Turf variation
+              // Natural Grass & Turf variation (warm earthy undertone)
               float macroGrass = valueNoise(xzWrapped * 0.16);
               float microGrass = valueNoise(xzWrapped * 2.4);
-              base *= mix(0.86, 1.14, macroGrass * 0.65 + microGrass * 0.35);
+              base *= mix(0.84, 1.08, macroGrass * 0.65 + microGrass * 0.35);
             } else if (base.r > 0.70 && base.g > 0.58 && base.b < 0.68) {
               // Beach Sand ripples
               float ripple = 0.5 + 0.5 * sin(xzWrapped.x * 1.9 + xzWrapped.y * 0.7 + valueNoise(xzWrapped * 0.6) * 2.2);
               float grain = hash21(floor(xzWrapped * 6.0));
-              base *= mix(0.92, 1.06, ripple * 0.65 + grain * 0.35);
-              specStrength = 0.08 * grain;
+              base *= mix(0.90, 1.04, ripple * 0.65 + grain * 0.35);
+              specStrength = 0.06 * grain;
             }
           } else if (abs(n.y) < 0.45) {
             // Vertical Building Facades: floor slab lines, window bays, brick texture & ground contact AO
@@ -260,29 +268,29 @@ class ShaderProgram {
             float slabLine = smoothstep(0.0, 0.28, yMod) * smoothstep(3.6, 3.35, yMod);
             float bayCoord = mod(vWorldPos.x + vWorldPos.z, 2.8);
             float bayEdge = smoothstep(0.0, 0.22, bayCoord) * smoothstep(2.8, 2.58, bayCoord);
-            float facadePattern = mix(0.84, 1.03, slabLine * (0.45 + 0.55 * bayEdge));
+            float facadePattern = mix(0.82, 1.02, slabLine * (0.45 + 0.55 * bayEdge));
 
             // Brick / Terracotta staggered courses
             if (base.r > base.b * 1.38 && base.r > 0.40) {
               float row = floor(max(vWorldPos.y, 0.0) * 3.5);
               float brick = valueNoise(vec2((vWorldPos.x + vWorldPos.z) * 1.8 + mod(row, 2.0) * 0.5, row));
-              facadePattern *= mix(0.88, 1.08, brick);
+              facadePattern *= mix(0.86, 1.06, brick);
             }
             // Reflective Glass Towers
             if (base.b > base.r * 1.25 && base.b > 0.38) {
-              specStrength = 0.36;
+              specStrength = 0.32;
               specPower = 36.0;
             }
             base *= facadePattern;
-            aoFactor = mix(0.76, 1.0, smoothstep(0.0, 2.4, max(vWorldPos.y, 0.0)));
+            aoFactor = mix(0.72, 1.0, smoothstep(0.0, 2.6, max(vWorldPos.y, 0.0)));
           }
         } else if (uSurfaceMode >= 2.5 && uSurfaceMode < 3.5) {
-          // Mode 3: Dynamic Vehicles, Metro & Characters glossy specular
-          specStrength = 0.34;
-          specPower = 28.0;
+          // Mode 3: Dynamic Vehicles, Metro & Characters realistic satin/clearcoat
+          specStrength = 0.20;
+          specPower = 24.0;
         } else if (uSurfaceMode >= 1.5 && uSurfaceMode < 2.5) {
           // Mode 2: Coins, Gems, Night Lights & Beacons crisp sparkle
-          specStrength = 0.42;
+          specStrength = 0.36;
           specPower = 36.0;
         }
 
@@ -290,13 +298,13 @@ class ShaderProgram {
         float hemi = 0.5 + 0.5 * n.y;
         float spec = pow(max(dot(n, halfVec), 0.0001), specPower) * specStrength;
 
-        vec3 lit = base * aoFactor * (uAmbientColor * (0.65 + 0.35 * hemi) + uSunColor * diff) +
+        vec3 lit = base * aoFactor * (uAmbientColor * (0.58 + 0.42 * hemi) + uSunColor * diff) +
           uSunColor * spec +
           base * uEmissive;
 
         float fogDist = max(vViewDist, 0.0) * uFogDensity;
         float fogFactor = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, 1.0);
-        vec3 finalRgb = mix(lit, uFogColor, fogFactor);
+        vec3 finalRgb = filmicGrade(mix(lit, uFogColor, fogFactor));
         gl_FragColor = vec4(finalRgb, 1.0);
       }
     """.trimIndent()

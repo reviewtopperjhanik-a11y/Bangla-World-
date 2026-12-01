@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.banglaworld.bwxqkm"
     minSdk = 24
     targetSdk = 36
-    val ciVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-    val ciVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    val ciVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 2
+    val ciVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "2.0.0"
     val ciGithubRepo = (project.findProperty("githubRepo") as String?)?.trim().orEmpty()
     versionCode = ciVersionCode
     versionName = ciVersionName

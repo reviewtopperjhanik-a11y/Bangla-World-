@@ -306,8 +306,9 @@ class BanglaWorldRenderer(
   @Volatile var ascendInput: Float = 0f
   @Volatile var fireInput: Boolean = false
   @Volatile var nitroBoostActive: Boolean = false
+  @Volatile var sprintActive: Boolean = false
   @Volatile var vehicleSpeedLevel: Int = 1
-  @Volatile var camYawOffset: Float = PI.toFloat()
+  @Volatile var camYawOffset: Float = 0.35f
   @Volatile var camPitch: Float = 0.34f
   @Volatile var timeOfDayHours: Float = 9.5f
   @Volatile var autoDayNight: Boolean = true
@@ -325,6 +326,7 @@ class BanglaWorldRenderer(
   private val glbLoaderExecutor = Executors.newSingleThreadExecutor()
   private val pendingGlbAsset = AtomicReference<Pair<CharacterHero, GlbPreparedAsset>?>(null)
   private var playerMoveSpeedRatio: Float = 0f
+  private var playerCurrentSpeed: Float = 0f
   private var isPlayerAirborne: Boolean = false
   @Volatile var wantedStars: Int = 0
   @Volatile var isWasted: Boolean = false
@@ -543,45 +545,45 @@ class BanglaWorldRenderer(
 
   private val baseAiTraffic = listOf(
     // Dhaka Central Spine (x = 0, z = -15..200)
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-2.8f, 0f, 5f), 0f, -15f, 195f, 1f, 7.0f, alongZ = true),
-    AiTrafficAgent(VehicleType.CNG, Vec3(2.8f, 0f, 120f), 3.14f, -15f, 195f, -1f, 14.5f, alongZ = true),
-    AiTrafficAgent(VehicleType.BUS, Vec3(-2.8f, 0f, 65f), 0f, -15f, 195f, 1f, 11.5f, alongZ = true),
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-2.8f, 0f, 5f), 0f, -15f, 195f, 1f, 5.2f, alongZ = true),
+    AiTrafficAgent(VehicleType.CNG, Vec3(2.8f, 0f, 120f), 3.14f, -15f, 195f, -1f, 9.5f, alongZ = true),
+    AiTrafficAgent(VehicleType.BUS, Vec3(-2.8f, 0f, 65f), 0f, -15f, 195f, 1f, 8.2f, alongZ = true),
     // Dhaka West Sangsad Bypass & North Highway
-    AiTrafficAgent(VehicleType.CAR, Vec3(-74f, 0f, -90f), 0f, -145f, -25f, 1f, 18f, alongZ = true),
-    AiTrafficAgent(VehicleType.CNG, Vec3(2.8f, 0f, -260f), 3.14f, -660f, -155f, -1f, 20f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(-2.8f, 0f, -520f), 0f, -660f, -155f, 1f, 24f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(-74f, 0f, -90f), 0f, -145f, -25f, 1f, 11.5f, alongZ = true),
+    AiTrafficAgent(VehicleType.CNG, Vec3(2.8f, 0f, -260f), 3.14f, -660f, -155f, -1f, 11.0f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(-2.8f, 0f, -520f), 0f, -660f, -155f, 1f, 13.5f, alongZ = true),
     // Dhaka East-West Highway & Hatirjheel Bridge (z = -20)
-    AiTrafficAgent(VehicleType.CAR, Vec3(10f, 0f, -22.2f), 1.57f, -135f, 430f, 1f, 22f, alongZ = false),
-    AiTrafficAgent(VehicleType.CNG, Vec3(250f, 0f, -17.8f), -1.57f, -135f, 430f, -1f, 16f, alongZ = false),
-    AiTrafficAgent(VehicleType.CAR, Vec3(-280f, 0f, -22.2f), 1.57f, -455f, -5f, 1f, 24f, alongZ = false),
+    AiTrafficAgent(VehicleType.CAR, Vec3(10f, 0f, -22.2f), 1.57f, -135f, 430f, 1f, 12.5f, alongZ = false),
+    AiTrafficAgent(VehicleType.CNG, Vec3(250f, 0f, -17.8f), -1.57f, -135f, 430f, -1f, 9.8f, alongZ = false),
+    AiTrafficAgent(VehicleType.CAR, Vec3(-280f, 0f, -22.2f), 1.57f, -455f, -5f, 1f, 13.5f, alongZ = false),
     // DU - Shaheed Minar - Cumilla - Chattogram Road (z = 85)
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(25f, 0f, 87.2f), 1.57f, -135f, 205f, 1f, 7.2f, alongZ = false),
-    AiTrafficAgent(VehicleType.BUS, Vec3(280f, 0f, 82.8f), -1.57f, 220f, 455f, -1f, 18f, alongZ = false),
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(25f, 0f, 87.2f), 1.57f, -135f, 205f, 1f, 5.4f, alongZ = false),
+    AiTrafficAgent(VehicleType.BUS, Vec3(280f, 0f, 82.8f), -1.57f, 220f, 455f, -1f, 10.5f, alongZ = false),
     // Dhaka Mirpur West Ave (x = -145), Gulshan-Motijheel East Ave (x = 215) & Uttara Blvd (z = -150)
-    AiTrafficAgent(VehicleType.BUS, Vec3(-142.8f, 0f, -80f), 0f, -140f, 140f, 1f, 13.5f, alongZ = true),
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-147.2f, 0f, 90f), 3.14f, -135f, 140f, -1f, 7.2f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(212.8f, 0f, -40f), 0f, -140f, 140f, 1f, 19.0f, alongZ = true),
-    AiTrafficAgent(VehicleType.CNG, Vec3(217.2f, 0f, 110f), 3.14f, -140f, 140f, -1f, 15.5f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(-80f, 0f, -147.8f), 1.57f, -140f, 135f, 1f, 21f, alongZ = false),
+    AiTrafficAgent(VehicleType.BUS, Vec3(-142.8f, 0f, -80f), 0f, -140f, 140f, 1f, 9.0f, alongZ = true),
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-147.2f, 0f, 90f), 3.14f, -135f, 140f, -1f, 5.4f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(212.8f, 0f, -40f), 0f, -140f, 140f, 1f, 11.5f, alongZ = true),
+    AiTrafficAgent(VehicleType.CNG, Vec3(217.2f, 0f, 110f), 3.14f, -140f, 140f, -1f, 9.5f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(-80f, 0f, -147.8f), 1.57f, -140f, 135f, 1f, 12.0f, alongZ = false),
     // Expanded Dhaka West (Mohammadpur / Gabtoli), North (Uttara / Diabari), East (Badda / Jatrabari) & Old Dhaka
-    AiTrafficAgent(VehicleType.CNG, Vec3(-242.8f, 0f, -80f), 0f, -145f, 195f, 1f, 15.5f, alongZ = true),
-    AiTrafficAgent(VehicleType.BUS, Vec3(-322.8f, 0f, -110f), 0f, -230f, 195f, 1f, 14.0f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(269.8f, 0f, 30f), 3.14f, -230f, 195f, -1f, 17.5f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(-40f, 0f, -235.8f), 1.57f, -138f, 268f, 1f, 19.0f, alongZ = false),
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-220f, 0f, 87.2f), 1.57f, -355f, -130f, 1f, 7.2f, alongZ = false),
-    AiTrafficAgent(VehicleType.CNG, Vec3(-200f, 0f, 150.2f), 1.57f, -350f, 60f, 1f, 14.5f, alongZ = false),
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-283.5f, 0f, 10f), 0f, -225f, 190f, 1f, 6.8f, alongZ = true),
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(242.5f, 0f, -100f), 3.14f, -255f, 190f, -1f, 7.0f, alongZ = true),
+    AiTrafficAgent(VehicleType.CNG, Vec3(-242.8f, 0f, -80f), 0f, -145f, 195f, 1f, 9.5f, alongZ = true),
+    AiTrafficAgent(VehicleType.BUS, Vec3(-322.8f, 0f, -110f), 0f, -230f, 195f, 1f, 9.0f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(269.8f, 0f, 30f), 3.14f, -230f, 195f, -1f, 11.0f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(-40f, 0f, -235.8f), 1.57f, -138f, 268f, 1f, 11.5f, alongZ = false),
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-220f, 0f, 87.2f), 1.57f, -355f, -130f, 1f, 5.4f, alongZ = false),
+    AiTrafficAgent(VehicleType.CNG, Vec3(-200f, 0f, 150.2f), 1.57f, -350f, 60f, 1f, 9.2f, alongZ = false),
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-283.5f, 0f, 10f), 0f, -225f, 190f, 1f, 5.2f, alongZ = true),
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(242.5f, 0f, -100f), 3.14f, -255f, 190f, -1f, 5.3f, alongZ = true),
     // Padma Bridge Live Highway Traffic (climbs 85u ramp -> crosses 270u span -> descends!)
-    AiTrafficAgent(VehicleType.BUS, Vec3(-3.2f, 0f, 310f), 0f, 255f, 725f, 1f, 20f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(3.2f, 0f, 560f), 3.14f, 255f, 725f, -1f, 25f, alongZ = true),
+    AiTrafficAgent(VehicleType.BUS, Vec3(-3.2f, 0f, 310f), 0f, 255f, 725f, 1f, 11.5f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(3.2f, 0f, 560f), 3.14f, 255f, 725f, -1f, 14.0f, alongZ = true),
     // Regional Highways
-    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-457.5f, 0f, -120f), 0f, -310f, -25f, 1f, 7.0f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(-310f, 0f, -322.2f), 1.57f, -450f, -165f, 1f, 22f, alongZ = false),
-    AiTrafficAgent(VehicleType.CNG, Vec3(437.5f, 0f, -150f), 0f, -205f, -25f, 1f, 14f, alongZ = true),
-    AiTrafficAgent(VehicleType.CAR, Vec3(457.5f, 0f, 280f), 0f, 95f, 680f, 1f, 22f, alongZ = true),
-    AiTrafficAgent(VehicleType.BUS, Vec3(-120f, 0f, 817.8f), 1.57f, -350f, 110f, 1f, 19f, alongZ = false),
-    AiTrafficAgent(VehicleType.CAR, Vec3(577.5f, 0f, 820f), 0f, 705f, 1020f, 1f, 20f, alongZ = true),
+    AiTrafficAgent(VehicleType.RICKSHAW, Vec3(-457.5f, 0f, -120f), 0f, -310f, -25f, 1f, 5.3f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(-310f, 0f, -322.2f), 1.57f, -450f, -165f, 1f, 12.5f, alongZ = false),
+    AiTrafficAgent(VehicleType.CNG, Vec3(437.5f, 0f, -150f), 0f, -205f, -25f, 1f, 9.5f, alongZ = true),
+    AiTrafficAgent(VehicleType.CAR, Vec3(457.5f, 0f, 280f), 0f, 95f, 680f, 1f, 13.0f, alongZ = true),
+    AiTrafficAgent(VehicleType.BUS, Vec3(-120f, 0f, 817.8f), 1.57f, -350f, 110f, 1f, 11.0f, alongZ = false),
+    AiTrafficAgent(VehicleType.CAR, Vec3(577.5f, 0f, 820f), 0f, 705f, 1020f, 1f, 12.0f, alongZ = true),
   )
 
   private val basePedestrians = listOf(
@@ -1406,7 +1408,7 @@ class BanglaWorldRenderer(
       }
       if (npc.fleeTimer > 0f) {
         npc.fleeTimer = (npc.fleeTimer - dt).coerceAtLeast(0f)
-        val runSpeed = npc.walkSpeed * 2.4f
+        val runSpeed = npc.walkSpeed * 1.85f
         val desiredYaw = kotlin.math.atan2(npc.fleeDirX, npc.fleeDirZ)
         npc.yawRad = Math3D.lerpAngle(npc.yawRad, desiredYaw, dt * 10f)
         val nx = (npc.pos.x + npc.fleeDirX * runSpeed * dt).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
@@ -1416,7 +1418,7 @@ class BanglaWorldRenderer(
           npc.pos.z = nz
           pushOutWorld(npc.pos, 0.55f)
         }
-        npc.walkCycle += dt * runSpeed * 2.4f
+        npc.walkCycle += dt * runSpeed * 1.55f
         npc.pos.y = DhakaWorldBuilder.getTerrainHeight(npc.pos.x, npc.pos.z)
         continue
       }
@@ -1437,7 +1439,7 @@ class BanglaWorldRenderer(
         if (dPlayer > 1.8f) {
           npc.pos.x += dirX * npc.walkSpeed * dt
           npc.pos.z += dirZ * npc.walkSpeed * dt
-          npc.walkCycle += dt * npc.walkSpeed * 2.2f
+          npc.walkCycle += dt * npc.walkSpeed * 1.55f
         }
       }
       npc.pos.y = DhakaWorldBuilder.getTerrainHeight(npc.pos.x, npc.pos.z)
@@ -1467,6 +1469,7 @@ class BanglaWorldRenderer(
     if (!isGameplayActive || isWasted) {
       walkCycle = 0f
       playerMoveSpeedRatio = 0f
+      playerCurrentSpeed = 0f
       isPlayerAirborne = false
     } else if (ridingMetro) {
       val activeTrain = metroTrains[ridingMetroLineIdx]
@@ -1478,7 +1481,7 @@ class BanglaWorldRenderer(
       } else {
         if (activeTrain.dir > 0) PI.toFloat() * 0.5f else -PI.toFloat() * 0.5f
       }
-      speedKmh = if (activeTrain.pauseTimer > 0f) 0 else 78
+      speedKmh = if (activeTrain.pauseTimer > 0f) 0 else 65
     } else if (vIdx != null) {
       val v = worldVehicles[vIdx]
       val forwardInput = when {
@@ -1489,24 +1492,24 @@ class BanglaWorldRenderer(
       val steerInput = joyX
 
       val canMove = !v.type.usesFuel || fuel > 0.5f
-      val upgradeMult = 1f + (vehicleSpeedLevel - 1) * 0.22f
-      val nitroMult = if (nitroBoostActive && canMove) 1.45f else 1.0f
-      val baseSpd = if (canMove) v.type.maxSpeed else v.type.maxSpeed * 0.25f
+      val upgradeMult = 1f + (vehicleSpeedLevel - 1) * 0.16f
+      val nitroMult = if (nitroBoostActive && canMove) 1.38f else 1.0f
+      val baseSpd = if (canMove) v.type.maxSpeed else v.type.maxSpeed * 0.28f
       val maxSpd = baseSpd * upgradeMult * nitroMult
 
       val effectiveForward = if (nitroBoostActive && abs(forwardInput) < 0.05f) 1.0f else forwardInput
       if (abs(effectiveForward) > 0.05f) {
-        v.speed = Math3D.lerp(v.speed, effectiveForward * maxSpd, dt * 3.4f)
+        v.speed = Math3D.lerp(v.speed, effectiveForward * maxSpd, dt * 2.4f)
         if (v.type.usesFuel && fuel > 0f) {
-          fuelDelta = -dt * (if (nitroBoostActive) 2.2f else 1.1f)
+          fuelDelta = -dt * (if (nitroBoostActive) 2.0f else 1.0f)
         } else if (!v.type.usesFuel) {
-          staminaDelta = -dt * (if (nitroBoostActive) 2.4f else 1.5f)
+          staminaDelta = -dt * (if (nitroBoostActive) 2.0f else 1.1f)
         }
       } else {
-        v.speed = Math3D.lerp(v.speed, 0f, dt * 2.6f)
+        v.speed = Math3D.lerp(v.speed, 0f, dt * 2.2f)
       }
 
-      val turnFactor = if (v.type.isAircraft) 1.5f else if (abs(v.speed) > 0.4f) 1.95f else 0.7f
+      val turnFactor = if (v.type.isAircraft) 1.4f else if (abs(v.speed) > 0.4f) 1.85f else 0.7f
       v.yawRad -= steerInput * turnFactor * dt
 
       val totalMove = abs(v.speed) * dt
@@ -1518,9 +1521,9 @@ class BanglaWorldRenderer(
         v.pos.z = (v.pos.z + cos(v.yawRad) * v.speed * dt).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
         val ground = DhakaWorldBuilder.getTerrainHeight(v.pos.x, v.pos.z)
         if (abs(ascendInput) > 0.05f) {
-          v.pos.y = (v.pos.y + ascendInput * 14f * dt).coerceIn(ground, 72f)
-        } else if (v.type == VehicleType.PLANE && abs(v.speed) > 18f && v.pos.y < ground + 14f) {
-          v.pos.y += 5.0f * dt
+          v.pos.y = (v.pos.y + ascendInput * 12f * dt).coerceIn(ground, 72f)
+        } else if (v.type == VehicleType.PLANE && abs(v.speed) > 12f && v.pos.y < ground + 14f) {
+          v.pos.y += 4.8f * dt
         }
         if (v.pos.y <= ground + 1.5f) {
           pushOutWorld(v.pos, v.type.collisionRadius)
@@ -1619,8 +1622,8 @@ class BanglaWorldRenderer(
                 val h = frac * 3.2f
                 if (h > rampElevation) {
                   rampElevation = h
-                  if (frac > 0.72f && abs(v.speed) >= 20f && vehicleAirOffsetY <= 0.45f) {
-                    vehicleAirVelY = maxOf(vehicleAirVelY, (abs(v.speed) * 0.24f).coerceIn(7.5f, 15.5f))
+                  if (frac > 0.72f && abs(v.speed) >= 11f && vehicleAirOffsetY <= 0.45f) {
+                    vehicleAirVelY = maxOf(vehicleAirVelY, (abs(v.speed) * 0.36f).coerceIn(7.5f, 14.5f))
                     activeStuntRampName = ramp.nameBn
                   }
                 }
@@ -1692,33 +1695,43 @@ class BanglaWorldRenderer(
         playerPos.y = v.pos.y
         playerPos.z = v.pos.z
         playerYaw = v.yawRad
-        speedKmh = (abs(v.speed) * 3.0f).toInt()
+        speedKmh = (abs(v.speed) * 3.2f).toInt()
         playerMoveSpeedRatio = 0f
+        playerCurrentSpeed = 0f
         isPlayerAirborne = false
-        if (!v.type.usesFuel && abs(v.speed) > 0.6f) {
-          walkCycle += dt * abs(v.speed) * 1.1f
+        if (!v.type.usesFuel && abs(v.speed) > 0.5f) {
+          walkCycle += dt * abs(v.speed) * 0.95f
         }
       }
     } else {
-      // On-foot Movement with camera-relative screen directions & O(1) spatial grid collision
+      // On-foot Movement with camera-relative screen directions, realistic Walk vs Sprint gait & O(1) spatial grid collision
       val mag = sqrt(joyX * joyX + joyY * joyY).coerceAtMost(1f)
       if (mag > 0.08f) {
-        val sprintBoost = if (stamina > 10f) 1.0f else 0.6f
-        val moveSpeed = 11.5f * mag * sprintBoost
+        val wantsRun = (sprintActive || mag > 0.72f) && stamina > 8f && !aimModeActive
+        val walkMax = 3.05f
+        val runMax = if (stamina > 8f) 5.55f else 3.25f
+        val targetSpeed = if (wantsRun) {
+          runMax * mag
+        } else {
+          val walkFrac = if (sprintActive) mag else (mag / 0.72f).coerceAtMost(1f)
+          walkMax * walkFrac
+        }
+        playerCurrentSpeed = Math3D.lerp(playerCurrentSpeed, targetSpeed, dt * 8.5f)
+
         // Camera looks along (sin(camYawOffset), 0, cos(camYawOffset)) with up=(0,1,0).
         // Screen right is (-cos(camYawOffset), 0, +sin(camYawOffset)) = angle (camYawOffset - PI/2),
         // hence -joyX aligns joyX > 0 (right) with screen right!
         val inputAngle = kotlin.math.atan2(-joyX, -joyY)
         val worldAngle = camYawOffset + inputAngle
-        playerYaw = Math3D.lerpAngle(playerYaw, worldAngle, dt * 10f)
+        playerYaw = Math3D.lerpAngle(playerYaw, worldAngle, dt * 9.5f)
 
-        val totalStep = moveSpeed * dt
-        val subSteps = ceil((totalStep / 0.4f).toDouble()).toInt().coerceIn(1, 3)
+        val totalStep = playerCurrentSpeed * dt
+        val subSteps = ceil((totalStep / 0.35f).toDouble()).toInt().coerceIn(1, 3)
         val subDt = dt / subSteps
 
         for (s in 0 until subSteps) {
-          val nextX = (playerPos.x + sin(worldAngle) * moveSpeed * subDt).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
-          val nextZ = (playerPos.z + cos(worldAngle) * moveSpeed * subDt).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
+          val nextX = (playerPos.x + sin(worldAngle) * playerCurrentSpeed * subDt).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
+          val nextZ = (playerPos.z + cos(worldAngle) * playerCurrentSpeed * subDt).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
           val inCustomPack = customPacks.any { it.bounds?.contains(nextX, nextZ) == true }
           if (!inCustomPack) {
             val candidateZone = zoneAt(nextX, nextZ)
@@ -1754,13 +1767,24 @@ class BanglaWorldRenderer(
             }
           }
         }
-        walkCycle += dt * moveSpeed * 1.15f
-        playerMoveSpeedRatio = (moveSpeed / 11.5f).coerceIn(0f, 1f)
-        staminaDelta = -dt * 0.9f
-        speedKmh = (moveSpeed * 2.1f).toInt()
+        val cadenceFactor = if (playerCurrentSpeed > 3.25f) 1.62f else 1.85f
+        walkCycle += dt * playerCurrentSpeed * cadenceFactor
+        playerMoveSpeedRatio = if (playerCurrentSpeed <= walkMax) {
+          (playerCurrentSpeed / walkMax) * 0.48f
+        } else {
+          0.48f + ((playerCurrentSpeed - walkMax) / (runMax - walkMax).coerceAtLeast(0.1f)).coerceIn(0f, 1f) * 0.52f
+        }
+        staminaDelta = if (wantsRun) -dt * 2.1f else dt * 0.45f
+        speedKmh = (playerCurrentSpeed * 3.5f).toInt()
       } else {
-        walkCycle = 0f
-        playerMoveSpeedRatio = 0f
+        playerCurrentSpeed = Math3D.lerp(playerCurrentSpeed, 0f, dt * 11.5f)
+        if (playerCurrentSpeed < 0.12f) {
+          playerCurrentSpeed = 0f
+          playerMoveSpeedRatio = 0f
+        } else {
+          playerMoveSpeedRatio = (playerCurrentSpeed / 3.05f * 0.48f).coerceIn(0f, 0.48f)
+          walkCycle += dt * playerCurrentSpeed * 1.6f
+        }
         if (aimModeActive) {
           playerYaw = Math3D.lerpAngle(playerYaw, camYawOffset, dt * 11f)
         }
@@ -1825,19 +1849,20 @@ class BanglaWorldRenderer(
         camLookAt.z = Math3D.lerp(camLookAt.z, tLookZ, dt * 4.5f)
       }
       CameraShowcaseMode.LOBBY_ORBIT -> {
-        val orbitAngle = playerYaw + 0.35f + sin(shaderTimeSec * 0.25f) * 0.45f
-        val orbitDist = 5.0f
-        val tCamX = playerPos.x - sin(orbitAngle) * orbitDist
-        val tCamZ = playerPos.z - cos(orbitAngle) * orbitDist
-        val tCamY = playerPos.y + 2.15f
-        val rightX = cos(orbitAngle) * 0.65f
-        val rightZ = -sin(orbitAngle) * 0.65f
-        camPos.x = Math3D.lerp(camPos.x, tCamX, dt * 4.5f)
-        camPos.y = Math3D.lerp(camPos.y, tCamY, dt * 4.5f)
-        camPos.z = Math3D.lerp(camPos.z, tCamZ, dt * 4.5f)
-        camLookAt.x = Math3D.lerp(camLookAt.x, playerPos.x + rightX, dt * 5f)
-        camLookAt.y = Math3D.lerp(camLookAt.y, playerPos.y + 1.25f, dt * 5f)
-        camLookAt.z = Math3D.lerp(camLookAt.z, playerPos.z + rightZ, dt * 5f)
+        val orbitAngle = camYawOffset + sin(shaderTimeSec * 0.35f) * 0.08f
+        val orbitPitch = camPitch.coerceIn(0.10f, 0.70f)
+        val orbitDist = 4.6f
+        val tCamX = playerPos.x - sin(orbitAngle) * cos(orbitPitch) * orbitDist
+        val tCamZ = playerPos.z - cos(orbitAngle) * cos(orbitPitch) * orbitDist
+        val tCamY = playerPos.y + 1.25f + sin(orbitPitch) * orbitDist * 0.72f
+        val rightX = cos(orbitAngle) * 0.45f
+        val rightZ = -sin(orbitAngle) * 0.45f
+        camPos.x = Math3D.lerp(camPos.x, tCamX, dt * 6.5f)
+        camPos.y = Math3D.lerp(camPos.y, tCamY, dt * 6.5f)
+        camPos.z = Math3D.lerp(camPos.z, tCamZ, dt * 6.5f)
+        camLookAt.x = Math3D.lerp(camLookAt.x, playerPos.x + rightX, dt * 7f)
+        camLookAt.y = Math3D.lerp(camLookAt.y, playerPos.y + 1.18f, dt * 7f)
+        camLookAt.z = Math3D.lerp(camLookAt.z, playerPos.z + rightZ, dt * 7f)
       }
       CameraShowcaseMode.GAMEPLAY -> {
         val drivingTank = vIdx != null && worldVehicles[vIdx].type.isTank
@@ -2453,9 +2478,9 @@ class BanglaWorldRenderer(
           else -> 11f
         }
         val moveSpd = when {
-          u.isTank -> 15.5f
-          u.isCar -> 24f + wantedStars * 1.6f
-          else -> 7.4f + wantedStars * 0.45f
+          u.isTank -> 10.5f
+          u.isCar -> 14.5f + wantedStars * 1.1f
+          else -> 4.8f + wantedStars * 0.35f
         }
         if (dist > stopDist) {
           val nextX = (u.pos.x + dirX * moveSpd * dt).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
@@ -2467,7 +2492,7 @@ class BanglaWorldRenderer(
           u.pos.y = DhakaWorldBuilder.getTerrainHeight(u.pos.x, u.pos.z)
           pushOutWorld(u.pos, if (u.isTank) 2.4f else if (u.isCar) 1.6f else 0.6f)
           if (!u.isCar && !u.isTank) {
-            u.walkCycle += dt * moveSpd * 1.4f
+            u.walkCycle += dt * moveSpd * 1.45f
           }
         }
 
@@ -2537,7 +2562,7 @@ class BanglaWorldRenderer(
         g.yawRad = Math3D.lerpAngle(g.yawRad, targetYaw, dt * 7f)
         val stopD = if (g.isBoss) 9.5f else 12f
         if (dist > stopD) {
-          val spd = if (g.isBoss) 5.6f else 6.4f
+          val spd = if (g.isBoss) 4.4f else 5.0f
           val nx = (g.pos.x + dirX * spd * dt).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
           val nz = (g.pos.z + dirZ * spd * dt).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
           if (!DhakaWorldBuilder.isWaterAt(nx, nz)) {
@@ -2545,7 +2570,7 @@ class BanglaWorldRenderer(
             g.pos.z = nz
             pushOutWorld(g.pos, 0.6f)
             g.pos.y = DhakaWorldBuilder.getTerrainHeight(g.pos.x, g.pos.z)
-            g.walkCycle += dt * spd * 1.4f
+            g.walkCycle += dt * spd * 1.45f
           }
         }
         if (drivingTank && dist < 4.2f) {
@@ -3031,31 +3056,31 @@ class BanglaWorldRenderer(
 
     when {
       weatherMode == WeatherMode.RAIN -> {
-        skyR = 0.28f; skyG = 0.36f; skyB = 0.42f
-        zenR = 0.16f; zenG = 0.22f; zenB = 0.28f
-        sunR = 0.38f; sunG = 0.44f; sunB = 0.50f
-        ambR = 0.42f; ambG = 0.46f; ambB = 0.52f
+        skyR = 0.32f; skyG = 0.37f; skyB = 0.42f
+        zenR = 0.20f; zenG = 0.24f; zenB = 0.29f
+        sunR = 0.48f; sunG = 0.52f; sunB = 0.56f
+        ambR = 0.36f; ambG = 0.39f; ambB = 0.43f
         nightFactor = if (isNight) 0.7f else 0f
       }
       isNight -> {
-        skyR = 0.05f; skyG = 0.09f; skyB = 0.19f
-        zenR = 0.015f; zenG = 0.025f; zenB = 0.065f
-        sunR = 0.16f; sunG = 0.22f; sunB = 0.38f
-        ambR = 0.20f; ambG = 0.24f; ambB = 0.36f
+        skyR = 0.04f; skyG = 0.07f; skyB = 0.14f
+        zenR = 0.015f; zenG = 0.025f; zenB = 0.055f
+        sunR = 0.18f; sunG = 0.23f; sunB = 0.36f
+        ambR = 0.16f; ambG = 0.19f; ambB = 0.28f
         nightFactor = 1.0f
       }
       isSunset -> {
-        skyR = 0.92f; skyG = 0.54f; skyB = 0.36f
-        zenR = 0.26f; zenG = 0.28f; zenB = 0.52f
-        sunR = 1.0f; sunG = 0.65f; sunB = 0.42f
-        ambR = 0.52f; ambG = 0.38f; ambB = 0.36f
+        skyR = 0.84f; skyG = 0.50f; skyB = 0.34f
+        zenR = 0.22f; zenG = 0.25f; zenB = 0.44f
+        sunR = 1.08f; sunG = 0.68f; sunB = 0.42f
+        ambR = 0.40f; ambG = 0.30f; ambB = 0.28f
         nightFactor = 0.25f
       }
       else -> {
-        skyR = 0.58f; skyG = 0.82f; skyB = 0.96f
-        zenR = 0.18f; zenG = 0.48f; zenB = 0.86f
-        sunR = 0.98f; sunG = 0.95f; sunB = 0.88f
-        ambR = 0.48f; ambG = 0.54f; ambB = 0.58f
+        skyR = 0.62f; skyG = 0.75f; skyB = 0.85f
+        zenR = 0.24f; zenG = 0.44f; zenB = 0.68f
+        sunR = 1.12f; sunG = 1.03f; sunB = 0.90f
+        ambR = 0.35f; ambG = 0.38f; ambB = 0.42f
         nightFactor = 0.0f
       }
     }
@@ -3510,19 +3535,22 @@ class BanglaWorldRenderer(
       return
     }
 
-    val swing = sin(cycle) * 28f
-    drawTransformed(if (hasHelmet) pm.helmetMesh else pm.headMesh, x, y + 1.38f, z, yawRad, 0f, floatArrayOf(1f, 1f, 1f))
-    drawTransformed(pm.torsoMesh, x, y + 1.02f, z, yawRad, 0f, shirtRgb)
+    val active = abs(cycle) > 0.001f
+    val swing = if (active) sin(cycle) * 24f else 0f
+    val bobY = if (active) abs(cos(cycle)) * 0.035f else 0f
+    val torsoLean = if (active) 4.5f else 0f
+    drawTransformed(if (hasHelmet) pm.helmetMesh else pm.headMesh, x, y + 1.38f + bobY, z, yawRad, 0f, floatArrayOf(1f, 1f, 1f))
+    drawTransformed(pm.torsoMesh, x, y + 1.02f + bobY, z, yawRad, torsoLean, shirtRgb)
 
     val armX = cos(yawRad) * 0.38f
     val armZ = -sin(yawRad) * 0.38f
-    drawTransformed(pm.armMesh, x + armX, y + 1.28f, z + armZ, yawRad, swing, shirtRgb)
-    drawTransformed(pm.armMesh, x - armX, y + 1.28f, z - armZ, yawRad, -swing, shirtRgb)
+    drawTransformed(pm.armMesh, x + armX, y + 1.28f + bobY, z + armZ, yawRad, swing * 0.72f, shirtRgb)
+    drawTransformed(pm.armMesh, x - armX, y + 1.28f + bobY, z - armZ, yawRad, -swing * 0.72f, shirtRgb)
 
     val legX = cos(yawRad) * 0.16f
     val legZ = -sin(yawRad) * 0.16f
-    drawTransformed(pm.legMesh, x + legX, y + 0.68f, z + legZ, yawRad, -swing, pantsRgb)
-    drawTransformed(pm.legMesh, x - legX, y + 0.68f, z - legZ, yawRad, swing, pantsRgb)
+    drawTransformed(pm.legMesh, x + legX, y + 0.68f + bobY, z + legZ, yawRad, -swing, pantsRgb)
+    drawTransformed(pm.legMesh, x - legX, y + 0.68f + bobY, z - legZ, yawRad, swing, pantsRgb)
   }
 
   private fun drawTransformed(

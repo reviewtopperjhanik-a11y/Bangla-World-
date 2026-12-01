@@ -129,6 +129,14 @@ class TexturedShaderProgram {
       uniform float uFogDensity;
       uniform float uEmissive;
 
+      vec3 filmicGrade(vec3 col) {
+        vec3 c = max(col, vec3(0.0)) * 1.12;
+        vec3 mapped = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+        float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+        vec3 naturalCol = mix(vec3(luma), mapped, 0.80);
+        return pow(clamp(naturalCol, 0.0, 1.0), vec3(1.06));
+      }
+
       void main() {
         vec4 tex = texture2D(uTexture, vUv);
         if (tex.a < 0.08) discard;
@@ -136,11 +144,11 @@ class TexturedShaderProgram {
         vec3 lightDir = normalize(uLightDir);
         float diff = max(dot(n, lightDir), 0.0);
         float hemi = 0.5 + 0.5 * n.y;
-        vec3 lit = tex.rgb * (uAmbientColor * (0.72 + 0.28 * hemi) + uSunColor * diff * 0.92) +
+        vec3 lit = tex.rgb * (uAmbientColor * (0.62 + 0.38 * hemi) + uSunColor * diff * 0.95) +
           tex.rgb * uEmissive;
         float fogDist = max(vViewDist, 0.0) * uFogDensity;
         float fogFactor = clamp(1.0 - exp(-(fogDist * fogDist)), 0.0, 1.0);
-        gl_FragColor = vec4(mix(lit, uFogColor, fogFactor), 1.0);
+        gl_FragColor = vec4(filmicGrade(mix(lit, uFogColor, fogFactor)), 1.0);
       }
     """.trimIndent()
   }

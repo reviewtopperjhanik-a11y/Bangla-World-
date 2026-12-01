@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
@@ -157,6 +158,7 @@ class MainActivity : ComponentActivity() {
         KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_Z -> viewModel.toggleAimMode()
         KeyEvent.KEYCODE_TAB -> viewModel.cycleTargetLock()
         KeyEvent.KEYCODE_R -> viewModel.reloadWeapon()
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> viewModel.setSprintMode(true)
       }
       updateKeyboardAxes()
     }
@@ -167,6 +169,9 @@ class MainActivity : ComponentActivity() {
     pressedKeys.remove(keyCode)
     if (keyCode == KeyEvent.KEYCODE_J || keyCode == KeyEvent.KEYCODE_CTRL_LEFT) {
       viewModel.setFiring(false)
+    }
+    if (keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT) {
+      viewModel.setSprintMode(false)
     }
     updateKeyboardAxes()
     return super.onKeyUp(keyCode, event)
@@ -523,6 +528,13 @@ fun BanglaWorldScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               HudPillButton(
+                icon = Icons.Default.CenterFocusStrong,
+                label = "ক্যামেরা",
+                tint = Color(0xFF93C5FD),
+                testTag = "reset_camera_button",
+                onClick = { viewModel.resetCamera() },
+              )
+              HudPillButton(
                 icon = Icons.Default.MusicNote,
                 label = if (state.radioStation == RadioStation.OFF) "রেডিও" else state.radioStation.freqLabel,
                 tint = BanglaGold,
@@ -595,6 +607,7 @@ fun BanglaWorldScreen(
             onToggleAim = { viewModel.toggleAimMode() },
             onCycleTarget = { viewModel.cycleTargetLock() },
             onDodge = { viewModel.dodgeRoll() },
+            onToggleSprint = { viewModel.toggleSprintMode() },
             onQuickMedkit = { viewModel.buyMedkit() },
             onThrottle = { viewModel.setThrottle(it) },
             onNitroBoost = { viewModel.setNitroBoost(it) },
@@ -622,6 +635,8 @@ fun BanglaWorldScreen(
           garageInitialTab = 2
           viewModel.openModal(HudModal.GARAGE)
         },
+        onSelectCharacterHero = { viewModel.selectCharacterHero(it) },
+        onRotateLobbyCamera = { dx, dy -> viewModel.addCameraDelta(dx, dy) },
         onOpenGarage = {
           garageInitialTab = 0
           viewModel.openModal(HudModal.GARAGE)

@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,10 +73,12 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.game.CharacterHero
 import com.example.game.GameUiState
 import com.example.ui.theme.BanglaCrimson
 import com.example.ui.theme.BanglaEmerald
@@ -301,6 +304,8 @@ fun GameLobbyOverlay(
   state: GameUiState,
   onStartGame: () -> Unit,
   onOpenCharacter: () -> Unit,
+  onSelectCharacterHero: (CharacterHero) -> Unit,
+  onRotateLobbyCamera: (Float, Float) -> Unit,
   onOpenGarage: () -> Unit,
   onOpenArmory: () -> Unit,
   onOpenMissions: () -> Unit,
@@ -525,47 +530,74 @@ fun GameLobbyOverlay(
           )
         }
 
-        // Center: Keep open for live 3D Dhaka & Orbiting Character + Subtle Brand Footer
+        // Center: Interactive 360° 3D Character Orbit Stage (no version clutter)
         Box(
           modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp)
+            .testTag("lobby_3d_orbit_area")
+            .pointerInput(Unit) {
+              detectDragGestures { change, dragAmount ->
+                change.consume()
+                onRotateLobbyCamera(dragAmount.x, dragAmount.y)
+              }
+            },
           contentAlignment = Alignment.BottomCenter,
         ) {
           Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0x9908140F),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0x8808140F),
             border = BorderStroke(1.dp, HudBorder),
           ) {
-            Column(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-              horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-              Text(
-                text = "বাংলা ওয়ার্ল্ড • v${state.updateState.currentVersion}",
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-              )
-              Text(
-                text = "লাইভ ৩ডি লবি • ক্যারেক্টার ও শহর",
-                style = MaterialTheme.typography.labelSmall,
-                color = BanglaGold,
-                maxLines = 1,
-              )
-            }
+            Text(
+              text = "↔ ড্র্যাগ করে ৩ডি হিরো ঘুরিয়ে দেখুন",
+              style = MaterialTheme.typography.labelSmall,
+              color = BanglaGold,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            )
           }
         }
 
-        // Right: Active Map Pill + Play CTA Dock (keeps live 3D character open in center)
+        // Right: Quick Hero Switcher + Active Map Pill + Play CTA Dock
         Column(
           modifier = Modifier
-            .widthIn(min = 230.dp, max = 280.dp)
+            .widthIn(min = 230.dp, max = 285.dp)
             .fillMaxHeight(),
           verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
         ) {
+          // Quick 1-Tap Hero Switcher (3 Uploaded 3D Models)
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            CharacterHero.entries.forEachIndexed { idx, hero ->
+              val selected = state.useGlbCharacter && state.equippedCharacter == hero
+              Surface(
+                onClick = { onSelectCharacterHero(hero) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) BanglaEmeraldDeep else HudSurfaceDark,
+                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) BanglaGold else HudBorder),
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = 48.dp)
+                  .testTag("lobby_hero_${idx + 1}"),
+              ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
+                  Text(
+                    text = "হিরো ${idx + 1}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) BanglaGold else Color.White,
+                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
+          }
+
           // Active Map / Zone Selector Pill
           Surface(
             onClick = onOpenMap,

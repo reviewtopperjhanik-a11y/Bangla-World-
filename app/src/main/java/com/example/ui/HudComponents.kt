@@ -8,7 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -299,53 +301,88 @@ fun VirtualJoystick(
   modifier: Modifier = Modifier,
 ) {
   var knobOffset by remember { mutableStateOf(Offset.Zero) }
-  val maxRadiusPx = 115f
+  var isActive by remember { mutableStateOf(false) }
+
+  DisposableEffect(Unit) {
+    onDispose { onMove(0f, 0f) }
+  }
 
   Box(
     modifier = modifier
-      .size(132.dp)
+      .size(142.dp)
       .clip(CircleShape)
-      .background(HudSurfaceDark)
-      .border(1.5.dp, HudBorder, CircleShape)
+      .background(HudSurfaceDark.copy(alpha = if (isActive) 0.92f else 0.78f))
+      .border(if (isActive) 2.dp else 1.5.dp, if (isActive) BanglaGold else HudBorder, CircleShape)
       .testTag("virtual_joystick")
       .pointerInput(Unit) {
-        detectDragGestures(
-          onDragEnd = {
-            knobOffset = Offset.Zero
-            onMove(0f, 0f)
-          },
-          onDragCancel = {
-            knobOffset = Offset.Zero
-            onMove(0f, 0f)
-          },
-          onDrag = { change, dragAmount ->
-            change.consume()
-            val candidate = knobOffset + dragAmount
-            val dist = hypot(candidate.x, candidate.y)
-            val clamped =
-              if (dist > maxRadiusPx) {
-                Offset(candidate.x / dist * maxRadiusPx, candidate.y / dist * maxRadiusPx)
-              } else {
-                candidate
-              }
+        awaitEachGesture {
+          val down = awaitFirstDown(requireUnconsumed = false)
+          down.consume()
+          isActive = true
+          val maxRadiusPx = size.width * 0.36f
+          val center = Offset(size.width / 2f, size.height / 2f)
+
+          fun updateFromPointer(pos: Offset) {
+            val delta = pos - center
+            val dist = hypot(delta.x, delta.y)
+            val clamped = if (dist > maxRadiusPx && dist > 0.001f) {
+              Offset(delta.x / dist * maxRadiusPx, delta.y / dist * maxRadiusPx)
+            } else {
+              delta
+            }
             knobOffset = clamped
-            onMove(clamped.x / maxRadiusPx, clamped.y / maxRadiusPx)
-          },
-        )
+            onMove(
+              (clamped.x / maxRadiusPx).coerceIn(-1f, 1f),
+              (clamped.y / maxRadiusPx).coerceIn(-1f, 1f),
+            )
+          }
+
+          updateFromPointer(down.position)
+          while (true) {
+            val event = awaitPointerEvent()
+            val activeChange = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+            if (activeChange == null || !activeChange.pressed) break
+            activeChange.consume()
+            updateFromPointer(activeChange.position)
+          }
+          isActive = false
+          knobOffset = Offset.Zero
+          onMove(0f, 0f)
+        }
       },
     contentAlignment = Alignment.Center,
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val center = Offset(size.width / 2f, size.height / 2f)
-      drawCircle(color = Color.White.copy(alpha = 0.08f), radius = size.minDimension * 0.35f, center = center)
+      val maxR = size.minDimension * 0.36f
+      val knobDist = hypot(knobOffset.x, knobOffset.y) / maxR.coerceAtLeast(1f)
+      val inSprintZone = knobDist >= 0.72f
+
+      // Inner walk ring & outer sprint ring
+      drawCircle(color = Color.White.copy(alpha = 0.08f), radius = maxR * 0.72f, center = center)
       drawCircle(
-        color = BanglaEmerald.copy(alpha = 0.9f),
-        radius = 24.dp.toPx(),
+        color = if (inSprintZone && isActive) BanglaGold.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
+        radius = maxR,
+        center = center,
+        style = Stroke(width = if (inSprintZone && isActive) 2.2.dp.toPx() else 1.dp.toPx()),
+      )
+      // Subtle cardinal ticks
+      val tickR = size.minDimension * 0.43f
+      val tickColor = Color.White.copy(alpha = 0.25f)
+      drawCircle(tickColor, radius = 2.dp.toPx(), center = Offset(center.x, center.y - tickR))
+      drawCircle(tickColor, radius = 2.dp.toPx(), center = Offset(center.x, center.y + tickR))
+      drawCircle(tickColor, radius = 2.dp.toPx(), center = Offset(center.x - tickR, center.y))
+      drawCircle(tickColor, radius = 2.dp.toPx(), center = Offset(center.x + tickR, center.y))
+
+      // Knob
+      drawCircle(
+        color = (if (inSprintZone && isActive) BanglaGold else BanglaEmerald).copy(alpha = 0.92f),
+        radius = 25.dp.toPx(),
         center = center + knobOffset,
       )
       drawCircle(
-        color = Color.White.copy(alpha = 0.85f),
-        radius = 24.dp.toPx(),
+        color = Color.White.copy(alpha = 0.9f),
+        radius = 25.dp.toPx(),
         center = center + knobOffset,
         style = Stroke(width = 2.dp.toPx()),
       )
@@ -376,7 +413,7 @@ fun VehicleSteerPad(
 
   Row(
     modifier = modifier
-      .background(HudSurfaceDark.copy(alpha = 0.72f), RoundedCornerShape(22.dp))
+      .background(HudSurfaceDark.copy(alpha = 0.78f), RoundedCornerShape(22.dp))
       .border(1.2.dp, HudBorder, RoundedCornerShape(22.dp))
       .padding(8.dp)
       .testTag("vehicle_steer_pad"),
@@ -388,8 +425,8 @@ fun VehicleSteerPad(
       icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
       color = if (leftDown) BanglaGold else Color(0xFF1F2F28),
       contentColor = if (leftDown) Color.Black else Color.White,
-      buttonWidth = 70.dp,
-      buttonHeight = 60.dp,
+      buttonWidth = 76.dp,
+      buttonHeight = 64.dp,
       testTag = "steer_left_button",
       onPressChange = { pressed ->
         if (leftDown != pressed) {
@@ -403,8 +440,8 @@ fun VehicleSteerPad(
       icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
       color = if (rightDown) BanglaGold else Color(0xFF1F2F28),
       contentColor = if (rightDown) Color.Black else Color.White,
-      buttonWidth = 70.dp,
-      buttonHeight = 60.dp,
+      buttonWidth = 76.dp,
+      buttonHeight = 64.dp,
       testTag = "steer_right_button",
       onPressChange = { pressed ->
         if (rightDown != pressed) {
@@ -537,6 +574,7 @@ fun GameActionCluster(
   onToggleAim: () -> Unit,
   onCycleTarget: () -> Unit,
   onDodge: () -> Unit,
+  onToggleSprint: () -> Unit,
   onQuickMedkit: () -> Unit,
   onThrottle: (Float) -> Unit,
   onNitroBoost: (Boolean) -> Unit,
@@ -956,6 +994,34 @@ fun GameActionCluster(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        Surface(
+          onClick = onToggleSprint,
+          shape = RoundedCornerShape(16.dp),
+          color = if (state.sprintMode) BanglaGold else HudSurfaceDark,
+          border = androidx.compose.foundation.BorderStroke(
+            1.5.dp,
+            if (state.sprintMode) Color.White else BanglaGold.copy(alpha = 0.7f),
+          ),
+          modifier = Modifier.size(width = 62.dp, height = 58.dp).testTag("sprint_button"),
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+          ) {
+            Icon(
+              Icons.Default.DirectionsRun,
+              contentDescription = "দৌড় মোড",
+              tint = if (state.sprintMode) Color.Black else BanglaGold,
+              modifier = Modifier.size(20.dp),
+            )
+            Text(
+              text = if (state.sprintMode) "দৌড় অন" else "দৌড়",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (state.sprintMode) Color.Black else Color.White,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
         val fireLabel = when (state.equippedWeapon) {
           WeaponType.FIST -> "ঘুষি"
           WeaponType.GRENADE -> "বোমা"
@@ -992,25 +1058,37 @@ private fun HoldActionCircleButton(
   testTag: String,
   onPressChange: (Boolean) -> Unit,
   contentColor: Color = Color.White,
-  buttonWidth: androidx.compose.ui.unit.Dp = 66.dp,
-  buttonHeight: androidx.compose.ui.unit.Dp = 58.dp,
+  buttonWidth: androidx.compose.ui.unit.Dp = 68.dp,
+  buttonHeight: androidx.compose.ui.unit.Dp = 60.dp,
 ) {
+  var isPressed by remember { mutableStateOf(false) }
+
   DisposableEffect(Unit) {
-    onDispose { onPressChange(false) }
+    onDispose {
+      isPressed = false
+      onPressChange(false)
+    }
   }
   Surface(
     shape = RoundedCornerShape(16.dp),
-    color = color.copy(alpha = 0.92f),
-    border = androidx.compose.foundation.BorderStroke(1.5.dp, Color.White.copy(alpha = 0.6f)),
+    color = color.copy(alpha = if (isPressed) 1.0f else 0.90f),
+    border = androidx.compose.foundation.BorderStroke(
+      width = if (isPressed) 2.dp else 1.4.dp,
+      color = if (isPressed) BanglaGold else Color.White.copy(alpha = 0.65f),
+    ),
     modifier = Modifier
       .size(width = buttonWidth, height = buttonHeight)
+      .scale(if (isPressed) 0.93f else 1f)
       .testTag(testTag)
       .pointerInput(Unit) {
         awaitPointerEventScope {
           while (true) {
             val event = awaitPointerEvent()
             val anyDown = event.changes.any { it.pressed }
-            onPressChange(anyDown)
+            if (isPressed != anyDown) {
+              isPressed = anyDown
+              onPressChange(anyDown)
+            }
           }
         }
       },
@@ -1072,7 +1150,7 @@ fun WelcomeSplashOverlay(
               color = Color.White,
             )
             Text(
-              text = "মিনি ওপেন ওয়ার্ল্ড বাংলাদেশ • v${updateState.currentVersion}",
+              text = "মিনি ওপেন ওয়ার্ল্ড বাংলাদেশ",
               style = MaterialTheme.typography.bodyMedium,
               color = BanglaGold,
             )

@@ -134,51 +134,110 @@ class GlbCharacterModel private constructor(
       }
       else -> {
         val strideAmp = moveSpeedRatio.coerceIn(0f, 1f)
-        val swing = sin(walkCycle) * 32f * strideAmp
-        val breathe = sin(shaderTimeSec * 2.2f) * 1.4f
-        val bobY = if (strideAmp > 0.08f) abs(cos(walkCycle)) * 0.04f * strideAmp else sin(shaderTimeSec * 2.2f) * 0.008f
-        translateNodeY("Hips", bobY)
-        rotateBoneWorld("Spine", rxDeg = 4f * strideAmp + breathe, ryDeg = -sin(walkCycle) * 4f * strideAmp, rzDeg = 0f)
-        rotateBoneWorld("Head", rxDeg = -breathe * 0.6f, ryDeg = 0f, rzDeg = 0f)
+        val walkWeight = ((strideAmp - 0.03f) / 0.35f).coerceIn(0f, 1f)
+        val runBlend = ((strideAmp - 0.52f) / 0.40f).coerceIn(0f, 1f)
+        val breathe = sin(shaderTimeSec * 2.1f) * 1.15f * (1f - strideAmp * 0.55f)
 
-        // Legs
-        val leftKnee = (max(0f, swing) * 1.15f + 5f * strideAmp).coerceIn(0f, 65f)
-        val rightKnee = (max(0f, -swing) * 1.15f + 5f * strideAmp).coerceIn(0f, 65f)
-        rotateBoneWorld("LeftUpLeg", rxDeg = -swing, ryDeg = 0f, rzDeg = 0f)
+        val sinL = sin(walkCycle)
+        val cosL = cos(walkCycle)
+        val sinR = -sinL
+        val cosR = -cosL
+
+        // Natural pelvis height, weight shift & counter-rotation
+        val idleShift = sin(shaderTimeSec * 1.05f) * 1.2f * (1f - walkWeight)
+        val walkBob = (-0.012f + 0.018f * abs(sinL)) * walkWeight * (1f - runBlend)
+        val runBob = (-0.026f + 0.058f * abs(sinL)) * runBlend
+        val idleBob = sin(shaderTimeSec * 2.1f) * 0.005f * (1f - walkWeight)
+        translateNodeY("Hips", walkBob + runBob + idleBob)
+
+        val hipYaw = -sinL * (4.5f * walkWeight + 5.0f * runBlend)
+        val hipRoll = sinL * (2.4f * walkWeight + 2.0f * runBlend) + idleShift
+        rotateBoneWorld("Hips", rxDeg = 0f, ryDeg = hipYaw, rzDeg = hipRoll)
+
+        val spineLean = 3.5f * walkWeight + 10.5f * runBlend + breathe
+        rotateBoneWorld("Spine", rxDeg = spineLean * 0.55f, ryDeg = sinL * (2.5f * walkWeight + 3.0f * runBlend), rzDeg = -hipRoll * 0.45f)
+        rotateBoneWorld("Spine1", rxDeg = spineLean * 0.45f, ryDeg = sinL * (4.5f * walkWeight + 7.0f * runBlend), rzDeg = 0f)
+        rotateBoneWorld("Neck", rxDeg = -spineLean * 0.35f, ryDeg = -sinL * 2.0f * walkWeight, rzDeg = 0f)
+        rotateBoneWorld("Head", rxDeg = -spineLean * 0.40f - breathe * 0.5f, ryDeg = -sinL * 1.8f * walkWeight, rzDeg = 0f)
+
+        // Biomechanical legs: swing-phase knee flexion (cos > 0) + stance extension + ankle push-off
+        val thighAmp = 27f * walkWeight + 21f * runBlend
+        val forwardBias = 6f * runBlend
+        val leftThighRx = -sinL * thighAmp - forwardBias - 2.5f * (1f - walkWeight)
+        val rightThighRx = -sinR * thighAmp - forwardBias + 1.5f * (1f - walkWeight)
+
+        val leftKnee = (
+          4.5f * (1f - walkWeight) +
+            max(0f, cosL) * (42f * walkWeight + 42f * runBlend) +
+            max(0f, sinL) * (9f * walkWeight + 15f * runBlend)
+          ).coerceIn(3f, 92f)
+        val rightKnee = (
+          3.0f * (1f - walkWeight) +
+            max(0f, cosR) * (42f * walkWeight + 42f * runBlend) +
+            max(0f, sinR) * (9f * walkWeight + 15f * runBlend)
+          ).coerceIn(3f, 92f)
+
+        val leftAnkleRx = (-max(0f, sinL) * 10f + max(0f, -sinL) * (14f * walkWeight + 12f * runBlend)) * walkWeight
+        val rightAnkleRx = (-max(0f, sinR) * 10f + max(0f, -sinR) * (14f * walkWeight + 12f * runBlend)) * walkWeight
+
+        rotateBoneWorld("LeftUpLeg", rxDeg = leftThighRx, ryDeg = 0f, rzDeg = 1.2f * (1f - walkWeight))
         rotateBoneWorld("LeftLeg", rxDeg = leftKnee, ryDeg = 0f, rzDeg = 0f)
-        rotateBoneWorld("RightUpLeg", rxDeg = swing, ryDeg = 0f, rzDeg = 0f)
+        rotateBoneWorld("LeftFoot", rxDeg = leftAnkleRx, ryDeg = 0f, rzDeg = 0f)
+        rotateBoneWorld("RightUpLeg", rxDeg = rightThighRx, ryDeg = 0f, rzDeg = -1.2f * (1f - walkWeight))
         rotateBoneWorld("RightLeg", rxDeg = rightKnee, ryDeg = 0f, rzDeg = 0f)
+        rotateBoneWorld("RightFoot", rxDeg = rightAnkleRx, ryDeg = 0f, rzDeg = 0f)
 
-        // Arms (naturally dropped from T-pose + combat/weapon overrides)
+        // Arms: relaxed natural shoulder hang + counter-swing + athletic elbow pump on run
         val holdingGun = equippedWeapon != WeaponType.FIST
         val twoHanded = equippedWeapon == WeaponType.ASSAULT_RIFLE ||
           equippedWeapon == WeaponType.SHOTGUN ||
           equippedWeapon == WeaponType.SNIPER ||
           equippedWeapon == WeaponType.RPG
 
+        rotateBoneWorld("LeftShoulder", rxDeg = 0f, ryDeg = 0f, rzDeg = -5f)
+        rotateBoneWorld("RightShoulder", rxDeg = 0f, ryDeg = 0f, rzDeg = 5f)
+
         if (punchAnimTimer > 0f) {
           val pNorm = sin((punchAnimTimer / 0.25f).coerceIn(0f, 1f) * Math.PI.toFloat())
-          rotateBoneWorld("Spine1", rxDeg = 6f * pNorm, ryDeg = -18f * pNorm, rzDeg = 0f)
-          rotateBoneWorld("RightArm", rxDeg = -92f * pNorm - 10f, ryDeg = 0f, rzDeg = 74f)
-          rotateBoneWorld("RightForeArm", rxDeg = 0f, ryDeg = 6f, rzDeg = 0f)
-          rotateBoneWorld("LeftArm", rxDeg = -20f, ryDeg = 0f, rzDeg = -68f)
-          rotateBoneWorld("LeftForeArm", rxDeg = 0f, ryDeg = -32f, rzDeg = 0f)
+          rotateBoneWorld("Spine1", rxDeg = 8f * pNorm, ryDeg = -22f * pNorm, rzDeg = 0f)
+          rotateBoneWorld("RightArm", rxDeg = -92f * pNorm - 10f, ryDeg = 0f, rzDeg = 76f)
+          rotateBoneWorld("RightForeArm", rxDeg = 0f, ryDeg = 10f, rzDeg = 0f)
+          rotateBoneWorld("LeftArm", rxDeg = -22f, ryDeg = 0f, rzDeg = -74f)
+          rotateBoneWorld("LeftForeArm", rxDeg = 0f, ryDeg = -38f, rzDeg = 0f)
         } else if (holdingGun || isAiming) {
           val aimPitch = if (isAiming) -88f else -74f
           rotateBoneWorld("RightArm", rxDeg = aimPitch, ryDeg = 0f, rzDeg = 76f)
           rotateBoneWorld("RightForeArm", rxDeg = 0f, ryDeg = 8f, rzDeg = 0f)
           if (twoHanded) {
-            rotateBoneWorld("LeftArm", rxDeg = -66f, ryDeg = -18f, rzDeg = -60f)
+            rotateBoneWorld("LeftArm", rxDeg = -66f, ryDeg = -18f, rzDeg = -62f)
             rotateBoneWorld("LeftForeArm", rxDeg = 0f, ryDeg = -46f, rzDeg = 0f)
           } else {
-            rotateBoneWorld("LeftArm", rxDeg = swing * 0.65f - 6f, ryDeg = 0f, rzDeg = -73f)
-            rotateBoneWorld("LeftForeArm", rxDeg = 0f, ryDeg = -18f, rzDeg = 0f)
+            val swingArm = sinL * (18f * walkWeight + 18f * runBlend)
+            rotateBoneWorld("LeftArm", rxDeg = swingArm - 6f, ryDeg = 0f, rzDeg = -77f)
+            rotateBoneWorld("LeftForeArm", rxDeg = 0f, ryDeg = -24f - 28f * runBlend, rzDeg = 0f)
           }
         } else {
-          rotateBoneWorld("LeftArm", rxDeg = swing * 0.72f - 4f, ryDeg = 0f, rzDeg = -73f)
-          rotateBoneWorld("RightArm", rxDeg = -swing * 0.72f - 4f, ryDeg = 0f, rzDeg = 73f)
-          rotateBoneWorld("LeftForeArm", rxDeg = 0f, ryDeg = -16f - 10f * strideAmp, rzDeg = 0f)
-          rotateBoneWorld("RightForeArm", rxDeg = 0f, ryDeg = 16f + 10f * strideAmp, rzDeg = 0f)
+          val armDrop = 79f - 4f * runBlend
+          val armSwing = 20f * walkWeight + 24f * runBlend
+          val leftArmFwdSweep = max(0f, -sinL)
+          val rightArmFwdSweep = max(0f, -sinR)
+          val leftElbowBend = 18f + 10f * walkWeight + 50f * runBlend + leftArmFwdSweep * (8f * walkWeight + 12f * runBlend)
+          val rightElbowBend = 18f + 10f * walkWeight + 50f * runBlend + rightArmFwdSweep * (8f * walkWeight + 12f * runBlend)
+
+          rotateBoneWorld(
+            "LeftArm",
+            rxDeg = sinL * armSwing - 3f * walkWeight - 8f * runBlend,
+            ryDeg = leftArmFwdSweep * 8f * runBlend,
+            rzDeg = -armDrop,
+          )
+          rotateBoneWorld(
+            "RightArm",
+            rxDeg = sinR * armSwing - 3f * walkWeight - 8f * runBlend,
+            ryDeg = -rightArmFwdSweep * 8f * runBlend,
+            rzDeg = armDrop,
+          )
+          rotateBoneWorld("LeftForeArm", rxDeg = 0f, ryDeg = -leftElbowBend, rzDeg = 0f)
+          rotateBoneWorld("RightForeArm", rxDeg = 0f, ryDeg = rightElbowBend, rzDeg = 0f)
         }
       }
     }
