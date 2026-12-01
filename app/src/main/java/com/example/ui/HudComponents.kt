@@ -183,6 +183,18 @@ fun BangladeshMinimap(
           )
         }
 
+        // Expanded 3-Line Dhaka Mega Metro (MRT-6, MRT-1, MRT-5)
+        drawLine(Color(0xFF10B981), Offset(toMapX(-46f), toMapY(-270f)), Offset(toMapX(-46f), toMapY(200f)), strokeWidth = 2.4f, cap = StrokeCap.Round)
+        drawLine(Color(0xFF38BDF8), Offset(toMapX(-236f), toMapY(-138f)), Offset(toMapX(270f), toMapY(-138f)), strokeWidth = 2.4f, cap = StrokeCap.Round)
+        drawLine(Color(0xFFF59E0B), Offset(toMapX(228f), toMapY(-142f)), Offset(toMapX(228f), toMapY(196f)), strokeWidth = 2.4f, cap = StrokeCap.Round)
+
+        // Active Gang Camps
+        for (camp in BanglaWorldCatalog.gangCamps) {
+          if (!state.clearedGangCampIds.contains(camp.id)) {
+            drawCircle(color = Color(0xFFEF4444), radius = 3.2f, center = Offset(toMapX(camp.x), toMapY(camp.z)))
+          }
+        }
+
         // Landmarks (built-in + custom downloaded cities)
         for (lm in state.allLandmarks) {
           val lx = toMapX(lm.x)
@@ -843,7 +855,11 @@ fun GameActionCluster(
               modifier = Modifier.size(18.dp),
             )
             Text(
-              text = if (state.isAiming) "টার্গেট অন" else "টার্গেট",
+              text = when {
+                state.isAiming && state.equippedWeapon == WeaponType.SNIPER -> "স্কোপ অন"
+                state.isAiming -> "টার্গেট অন"
+                else -> "টার্গেট"
+              },
               style = MaterialTheme.typography.labelSmall,
               color = if (state.isAiming) Color.Black else Color.White,
               fontWeight = FontWeight.Bold,
@@ -940,7 +956,11 @@ fun GameActionCluster(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        val fireLabel = if (state.equippedWeapon == WeaponType.FIST) "ঘুষি" else "ফায়ার"
+        val fireLabel = when (state.equippedWeapon) {
+          WeaponType.FIST -> "ঘুষি"
+          WeaponType.GRENADE -> "বোমা"
+          else -> "ফায়ার"
+        }
         HoldActionCircleButton(
           label = fireLabel,
           icon = Icons.Default.GpsFixed,

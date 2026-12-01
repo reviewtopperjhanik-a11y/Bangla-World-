@@ -10,6 +10,17 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
+data class MetroStationSpot(
+  val lineId: Int,
+  val nameBn: String,
+  val groundX: Float,
+  val groundZ: Float,
+  val trackX: Float,
+  val trackZ: Float,
+  val deckY: Float,
+  val alongZ: Boolean,
+)
+
 data class WorldBuildData(
   val staticMb: MeshBuilder,
   val waterMb: MeshBuilder,
@@ -20,6 +31,7 @@ data class WorldBuildData(
   val tongStalls: List<Vec3>,
   val fuelPumps: List<Vec3>,
   val metroStations: List<Vec3>,
+  val metroStationSpots: List<MetroStationSpot>,
   val repairGarages: List<Vec3>,
   val heistSpots: List<HeistSpotInfo>,
   val fanPositions: List<Vec3>,
@@ -36,6 +48,7 @@ data class WorldBuildResult(
   val tongStalls: List<Vec3>,
   val fuelPumps: List<Vec3>,
   val metroStations: List<Vec3>,
+  val metroStationSpots: List<MetroStationSpot>,
   val repairGarages: List<Vec3>,
   val heistSpots: List<HeistSpotInfo>,
   val fanPositions: List<Vec3>,
@@ -44,8 +57,12 @@ data class WorldBuildResult(
 
 object DhakaWorldBuilder {
 
-  private const val METRO_TRACK_X = -46f
-  private const val METRO_DECK_Y = 9.0f
+  const val METRO_6_TRACK_X = -46f
+  const val METRO_6_DECK_Y = 9.0f
+  const val METRO_1_TRACK_Z = -138f
+  const val METRO_1_DECK_Y = 12.6f
+  const val METRO_5_TRACK_X = 228f
+  const val METRO_5_DECK_Y = 9.4f
 
   @Volatile
   var activeCustomPacks: List<CustomCityPackData> = emptyList()
@@ -237,6 +254,7 @@ object DhakaWorldBuilder {
       tongStalls = data.tongStalls,
       fuelPumps = data.fuelPumps,
       metroStations = data.metroStations,
+      metroStationSpots = data.metroStationSpots,
       repairGarages = data.repairGarages,
       heistSpots = data.heistSpots,
       fanPositions = data.fanPositions,
@@ -258,6 +276,7 @@ object DhakaWorldBuilder {
     val tongStalls = mutableListOf<Vec3>()
     val fuelPumps = mutableListOf<Vec3>()
     val metroStations = mutableListOf<Vec3>()
+    val metroStationSpots = mutableListOf<MetroStationSpot>()
     val repairGarages = mutableListOf<Vec3>()
     val heistSpots = mutableListOf<HeistSpotInfo>()
     val fanPositions = mutableListOf<Vec3>()
@@ -279,7 +298,7 @@ object DhakaWorldBuilder {
     buildLalbaghFort(staticMb, waterMb, colliders)
     buildShaheedMinarAndCurzonHall(staticMb, lightsMb, colliders)
     buildHatirjheel(staticMb, lightsMb, colliders)
-    buildMetroLineAndStations(staticMb, lightsMb, colliders, metroStations)
+    buildMetroLineAndStations(staticMb, lightsMb, colliders, metroStations, metroStationSpots, signPlacements)
     buildShahjalalAirport(staticMb, lightsMb, colliders)
 
     // 4. Downloadable Regional Divisions
@@ -309,6 +328,7 @@ object DhakaWorldBuilder {
     buildRepairGarages(staticMb, lightsMb, colliders, repairGarages, fanPositions, zones)
     buildHeistVaultBooths(staticMb, lightsMb, colliders, heistSpots, zones)
     buildExpandedDhakaCity(staticMb, lightsMb, colliders, tongStalls, fanPositions, signPlacements, includeExtraDetail)
+    buildStuntRampsAndGangCamps(staticMb, lightsMb, colliders, zones)
     buildTrees(staticMb, colliders, includeExtraDetail, zones)
 
     // 6. Dynamically Downloaded Custom City Packs (JSON-driven)
@@ -326,6 +346,7 @@ object DhakaWorldBuilder {
       tongStalls = tongStalls,
       fuelPumps = fuelPumps,
       metroStations = metroStations,
+      metroStationSpots = metroStationSpots,
       repairGarages = repairGarages,
       heistSpots = heistSpots,
       fanPositions = fanPositions,
@@ -888,43 +909,143 @@ object DhakaWorldBuilder {
     lightsMb: MeshBuilder,
     colliders: MutableList<Aabb2D>,
     stationsOut: MutableList<Vec3>,
+    spotsOut: MutableList<MetroStationSpot>,
+    signPlacements: MutableList<SignPlacement>,
   ) {
-    val trackX = METRO_TRACK_X
-    val deckY = METRO_DECK_Y
     val concrete = 0xFFB8BDC4
-    val emeraldGreen = 0xFF008751
+    val railBed = 0xFF37474F
+    val railSilver = 0xFF90A4AE
 
-    // Continuous Elevated Viaduct from Uttara (-200) to Motijheel (+136)
-    mb.addBox(trackX, deckY, -32f, 5.4f, 1.0f, 336f, concrete)
-    mb.addBox(trackX - 2.4f, deckY + 0.65f, -32f, 0.4f, 0.75f, 336f, 0xFF90A4AE)
-    mb.addBox(trackX + 2.4f, deckY + 0.65f, -32f, 0.4f, 0.75f, 336f, 0xFF90A4AE)
-
-    // Viaduct Piers — skip all cross-roads & alleys so every street crossing x=-46 remains 100% open!
-    val crossRoadZs = listOf(-150f, -20f, 20f, 85f)
-    for (z in -195..130 step 22) {
-      val zf = z.toFloat()
-      if (crossRoadZs.any { abs(zf - it) < 7.5f }) continue
-      if (overlapsAnyRoad(trackX - 1.6f, trackX + 1.6f, zf - 1.6f, zf + 1.6f, pad = 1.0f)) continue
-      mb.addCylinder(trackX, deckY * 0.5f, zf, 0.8f, 1.0f, deckY, 8, concrete)
-      mb.addBox(trackX, deckY - 0.9f, zf, 5.0f, 0.8f, 1.6f, concrete)
-      colliders.add(Aabb2D(trackX - 1.1f, trackX + 1.1f, zf - 1.1f, zf + 1.1f))
+    fun addPierIfClear(px: Float, pz: Float, topY: Float) {
+      if (overlapsAnyRoad(px - 1.5f, px + 1.5f, pz - 1.5f, pz + 1.5f, pad = 1.15f)) return
+      if (isWaterAt(px, pz)) return
+      mb.addCylinder(px, topY * 0.5f, pz, 0.85f, 1.05f, topY, 8, concrete)
+      mb.addBox(px, topY - 0.85f, pz, 5.2f, 0.8f, 1.8f, concrete)
+      colliders.add(Aabb2D(px - 1.15f, px + 1.15f, pz - 1.15f, pz + 1.15f))
     }
 
-    // 4 Metro Stations cleanly between cross-roads: Uttara (-180), Mirpur-10 (-95), Farmgate (+25? Wait +20 has road! Use +42!), Motijheel (+118)
-    // Wait: let's place Farmgate at +42f so it's far from both +20f and +85f!
-    // Actually BanglaWorldCatalog.landmarks has metro_farmgate at (-46f, 25f) and mission m_cng_airport at (-32f, 25f).
-    // Let's keep station at z = +25f? At z = +25f, road z=20 ends at x=-2 (its range is x in -2..66)! So x=-46, z=25 has NO east-west road there!
-    // Even safer, no cross-road runs at x=-46, z=25 or z=40. Checking overlapsAnyRoad confirms z=25 is clear!
-    val stationZs = listOf(-180f, -95f, 25f, 118f)
-    for (sz in stationZs) {
-      mb.addBox(trackX, deckY + 0.35f, sz, 10.5f, 0.9f, 16f, 0xFFECEFF1)
-      mb.addBox(trackX, deckY + 4.0f, sz, 11.2f, 0.55f, 16.8f, emeraldGreen)
-      mb.addBox(trackX - 4.8f, deckY + 2.1f, sz, 0.45f, 3.5f, 14f, concrete)
-      mb.addBox(trackX + 4.8f, deckY + 2.1f, sz, 0.45f, 3.5f, 14f, concrete)
-      mb.addBox(trackX + 7.2f, deckY * 0.5f, sz, 2.4f, deckY, 3.6f, 0xFFCFD8DC)
-      colliders.add(Aabb2D(trackX + 6.0f, trackX + 8.4f, sz - 1.8f, sz + 1.8f))
-      lightsMb.addBox(trackX, deckY + 3.5f, sz, 8f, 0.25f, 13f, 0xFFE8F5E9)
-      stationsOut.add(Vec3(trackX + 9.5f, 0f, sz))
+    fun addStationLiftColumnIfClear(cx: Float, cz: Float, topY: Float): Boolean {
+      if (overlapsAnyRoad(cx - 1.6f, cx + 1.6f, cz - 2.2f, cz + 2.2f, pad = 0.9f)) return false
+      if (isWaterAt(cx, cz)) return false
+      mb.addBox(cx, topY * 0.5f, cz, 2.4f, topY, 3.6f, 0xFFCFD8DC)
+      mb.addBox(cx, topY + 0.4f, cz, 2.6f, 0.5f, 3.8f, 0xFF008751)
+      colliders.add(Aabb2D(cx - 1.2f, cx + 1.2f, cz - 1.8f, cz + 1.8f))
+      return true
+    }
+
+    // === LINE 0: MRT-6 NORTH-SOUTH GRAND SPINE (Diabari -270 .. Kamalapur/Sadarghat +200, ~470m) ===
+    val mrt6X = METRO_6_TRACK_X
+    val mrt6Y = METRO_6_DECK_Y
+    val mrt6SpanZ = 470f
+    val mrt6CenterZ = -35f
+    mb.addBox(mrt6X, mrt6Y, mrt6CenterZ, 5.6f, 1.0f, mrt6SpanZ, concrete)
+    mb.addBox(mrt6X - 1.15f, mrt6Y + 0.55f, mrt6CenterZ, 0.28f, 0.14f, mrt6SpanZ, railBed)
+    mb.addBox(mrt6X + 1.15f, mrt6Y + 0.55f, mrt6CenterZ, 0.28f, 0.14f, mrt6SpanZ, railBed)
+    mb.addBox(mrt6X - 2.5f, mrt6Y + 0.65f, mrt6CenterZ, 0.42f, 0.78f, mrt6SpanZ, railSilver)
+    mb.addBox(mrt6X + 2.5f, mrt6Y + 0.65f, mrt6CenterZ, 0.42f, 0.78f, mrt6SpanZ, railSilver)
+    lightsMb.addBox(mrt6X, mrt6Y + 0.85f, mrt6CenterZ, 0.3f, 0.12f, mrt6SpanZ - 8f, 0xFF34D399)
+
+    for (z in -264..194 step 20) {
+      addPierIfClear(mrt6X, z.toFloat(), mrt6Y)
+    }
+
+    val mrt6Stations = listOf(
+      -254f to "উত্তরা দিয়াবাড়ি মেট্রো",
+      -185f to "উত্তরা সেন্টার মেট্রো",
+      -138f to "পল্লবী–MRT ইন্টারচেঞ্জ",
+      -90f to "মিরপুর-১০ মেট্রো",
+      25f to "ফার্মগেট মেট্রো",
+      114f to "শাহবাগ–ঢাবি মেট্রো",
+      186f to "কমলাপুর–মতিঝিল সাউথ",
+    )
+    for ((sz, stName) in mrt6Stations) {
+      mb.addBox(mrt6X, mrt6Y + 0.35f, sz, 11.0f, 0.9f, 16.5f, 0xFFECEFF1)
+      mb.addBox(mrt6X, mrt6Y + 4.1f, sz, 11.8f, 0.55f, 17.4f, 0xFF008751)
+      mb.addBox(mrt6X - 5.0f, mrt6Y + 2.15f, sz, 0.45f, 3.6f, 14.5f, concrete)
+      mb.addBox(mrt6X + 5.0f, mrt6Y + 2.15f, sz, 0.45f, 3.6f, 14.5f, concrete)
+      lightsMb.addBox(mrt6X, mrt6Y + 3.65f, sz, 8.6f, 0.25f, 13.5f, 0xFFE8F5E9)
+      val placedRight = addStationLiftColumnIfClear(mrt6X + 7.2f, sz, mrt6Y)
+      val boardX = if (placedRight) mrt6X + 9.5f else mrt6X - 9.5f
+      if (!placedRight) addStationLiftColumnIfClear(mrt6X - 7.2f, sz, mrt6Y)
+      stationsOut.add(Vec3(boardX, 0f, sz))
+      spotsOut.add(MetroStationSpot(0, stName, boardX, sz, mrt6X, sz, mrt6Y, alongZ = true))
+      signPlacements.add(SignPlacement(mrt6X, mrt6Y + 4.95f, sz + 8.6f, 6.2f, 1.25f, 0f, StreetSignAtlas.TILE_METRO_BANNER, doubleSided = true))
+    }
+
+    // === LINE 1: MRT-1 EAST-WEST AIRPORT-GULSHAN-BADDA EXPRESS (-236 .. +270, ~506m at y=12.6m) ===
+    val mrt1Z = METRO_1_TRACK_Z
+    val mrt1Y = METRO_1_DECK_Y
+    val mrt1SpanX = 506f
+    val mrt1CenterX = 17f
+    mb.addBox(mrt1CenterX, mrt1Y, mrt1Z, mrt1SpanX, 1.0f, 5.6f, concrete)
+    mb.addBox(mrt1CenterX, mrt1Y + 0.55f, mrt1Z - 1.15f, mrt1SpanX, 0.14f, 0.28f, railBed)
+    mb.addBox(mrt1CenterX, mrt1Y + 0.55f, mrt1Z + 1.15f, mrt1SpanX, 0.14f, 0.28f, railBed)
+    mb.addBox(mrt1CenterX, mrt1Y + 0.65f, mrt1Z - 2.5f, mrt1SpanX, 0.78f, 0.42f, railSilver)
+    mb.addBox(mrt1CenterX, mrt1Y + 0.65f, mrt1Z + 2.5f, mrt1SpanX, 0.78f, 0.42f, railSilver)
+    lightsMb.addBox(mrt1CenterX, mrt1Y + 0.85f, mrt1Z, mrt1SpanX - 8f, 0.12f, 0.3f, 0xFF38BDF8)
+
+    for (x in -230..264 step 22) {
+      if (abs(x - mrt6X) < 8f || abs(x - METRO_5_TRACK_X) < 8f) continue
+      addPierIfClear(x.toFloat(), mrt1Z, mrt1Y)
+    }
+
+    val mrt1Stations = listOf(
+      -218f to "বিমানবন্দর এক্সপ্রেস মেট্রো",
+      -168f to "ক্যান্টনমেন্ট–মিরপুর মেট্রো",
+      -46f to "মেগা ইন্টারচেঞ্জ (MRT-6 ↔ MRT-1)",
+      55f to "বনানী মেট্রো",
+      155f to "গুলশান-২ মেট্রো",
+      258f to "বাড্ডা–পূর্বাচল মেট্রো",
+    )
+    for ((sx, stName) in mrt1Stations) {
+      mb.addBox(sx, mrt1Y + 0.35f, mrt1Z, 16.5f, 0.9f, 11.0f, 0xFFECEFF1)
+      mb.addBox(sx, mrt1Y + 4.1f, mrt1Z, 17.4f, 0.55f, 11.8f, 0xFF0284C7)
+      mb.addBox(sx, mrt1Y + 2.15f, mrt1Z - 5.0f, 14.5f, 3.6f, 0.45f, concrete)
+      mb.addBox(sx, mrt1Y + 2.15f, mrt1Z + 5.0f, 14.5f, 3.6f, 0.45f, concrete)
+      lightsMb.addBox(sx, mrt1Y + 3.65f, mrt1Z, 13.5f, 0.25f, 8.6f, 0xFFE0F2FE)
+      val placedSouth = addStationLiftColumnIfClear(sx, mrt1Z + 7.2f, mrt1Y)
+      val boardZ = if (placedSouth) mrt1Z + 9.5f else mrt1Z - 9.5f
+      if (!placedSouth) addStationLiftColumnIfClear(sx, mrt1Z - 7.2f, mrt1Y)
+      stationsOut.add(Vec3(sx, 0f, boardZ))
+      spotsOut.add(MetroStationSpot(1, stName, sx, boardZ, sx, mrt1Z, mrt1Y, alongZ = false))
+      signPlacements.add(SignPlacement(sx, mrt1Y + 4.95f, mrt1Z + 5.8f, 6.2f, 1.25f, 0f, StreetSignAtlas.TILE_METRO_BANNER, doubleSided = true))
+    }
+
+    // === LINE 2: MRT-5 EAST SPINE (Gulshan-Badda -142 .. Hatirjheel-Motijheel-Jatrabari +196, ~338m at y=9.4m) ===
+    val mrt5X = METRO_5_TRACK_X
+    val mrt5Y = METRO_5_DECK_Y
+    val mrt5SpanZ = 338f
+    val mrt5CenterZ = 27f
+    mb.addBox(mrt5X, mrt5Y, mrt5CenterZ, 5.6f, 1.0f, mrt5SpanZ, concrete)
+    mb.addBox(mrt5X - 1.15f, mrt5Y + 0.55f, mrt5CenterZ, 0.28f, 0.14f, mrt5SpanZ, railBed)
+    mb.addBox(mrt5X + 1.15f, mrt5Y + 0.55f, mrt5CenterZ, 0.28f, 0.14f, mrt5SpanZ, railBed)
+    mb.addBox(mrt5X - 2.5f, mrt5Y + 0.65f, mrt5CenterZ, 0.42f, 0.78f, mrt5SpanZ, railSilver)
+    mb.addBox(mrt5X + 2.5f, mrt5Y + 0.65f, mrt5CenterZ, 0.42f, 0.78f, mrt5SpanZ, railSilver)
+    lightsMb.addBox(mrt5X, mrt5Y + 0.85f, mrt5CenterZ, 0.3f, 0.12f, mrt5SpanZ - 8f, 0xFFFBBF24)
+
+    for (z in -132..190 step 22) {
+      addPierIfClear(mrt5X, z.toFloat(), mrt5Y)
+    }
+
+    val mrt5Stations = listOf(
+      -138f to "গুলশান–বাড্ডা ইন্টারচেঞ্জ",
+      -80f to "বাড্ডা লিংক রোড মেট্রো",
+      10f to "হাতিরঝিল–রামপুরা মেট্রো",
+      98f to "খিলগাঁও–মতিঝিল ইস্ট",
+      170f to "যাত্রাবাড়ী স্কাই মেট্রো",
+    )
+    for ((sz, stName) in mrt5Stations) {
+      mb.addBox(mrt5X, mrt5Y + 0.35f, sz, 11.0f, 0.9f, 16.5f, 0xFFECEFF1)
+      mb.addBox(mrt5X, mrt5Y + 4.1f, sz, 11.8f, 0.55f, 17.4f, 0xFFD97706)
+      mb.addBox(mrt5X - 5.0f, mrt5Y + 2.15f, sz, 0.45f, 3.6f, 14.5f, concrete)
+      mb.addBox(mrt5X + 5.0f, mrt5Y + 2.15f, sz, 0.45f, 3.6f, 14.5f, concrete)
+      lightsMb.addBox(mrt5X, mrt5Y + 3.65f, sz, 8.6f, 0.25f, 13.5f, 0xFFFEF3C7)
+      val placedLeft = addStationLiftColumnIfClear(mrt5X - 7.2f, sz, mrt5Y)
+      val boardX = if (placedLeft) mrt5X - 9.5f else mrt5X + 9.5f
+      if (!placedLeft) addStationLiftColumnIfClear(mrt5X + 7.2f, sz, mrt5Y)
+      stationsOut.add(Vec3(boardX, 0f, sz))
+      spotsOut.add(MetroStationSpot(2, stName, boardX, sz, mrt5X, sz, mrt5Y, alongZ = true))
+      signPlacements.add(SignPlacement(mrt5X, mrt5Y + 4.95f, sz + 8.6f, 6.2f, 1.25f, 0f, StreetSignAtlas.TILE_METRO_BANNER, doubleSided = true))
     }
   }
 
@@ -1976,7 +2097,12 @@ object DhakaWorldBuilder {
       Aabb2D(46f, 84f, 44f, 72f),        // Shaheed Minar
       Aabb2D(96f, 154f, 100f, 134f),     // Curzon Hall
       Aabb2D(62f, 200f, -78f, 52f),      // Hatirjheel Lake & Amphitheater
-      Aabb2D(-56f, -35f, -204f, 142f),   // Metro Line & Stations
+      Aabb2D(-57f, -35f, -274f, 206f),   // MRT-6 Metro Line & Stations
+      Aabb2D(-232f, 272f, -148f, -128f), // MRT-1 East-West Express Metro
+      Aabb2D(221f, 236f, -148f, 200f),   // MRT-5 East Spine Metro
+      Aabb2D(-122f, -94f, 138f, 166f),   // Chawkbazar Gang Camp plaza
+      Aabb2D(-316f, -288f, -148f, -122f),// Gabtoli Gang Camp plaza
+      Aabb2D(240f, 268f, 28f, 56f),      // Badda Gang Camp plaza
       Aabb2D(-234f, -160f, -296f, -156f),// Shahjalal Airport
       Aabb2D(-178f, -146f, -178f, -146f),// Cantonment Tank Base
       Aabb2D(-224f, -164f, 8f, 64f),     // Mirpur Stadium
@@ -2274,6 +2400,48 @@ object DhakaWorldBuilder {
         tx += 28f
       }
       tz += 28f
+    }
+  }
+
+  private fun buildStuntRampsAndGangCamps(
+    mb: MeshBuilder,
+    lightsMb: MeshBuilder,
+    colliders: MutableList<Aabb2D>,
+    zones: Set<WorldZone>,
+  ) {
+    // 1. 3D Stunt Ramps along wide avenues & beaches (zero road-blocking colliders so vehicles drive right up!)
+    for (ramp in BanglaWorldCatalog.stuntRamps) {
+      if (!zones.contains(ramp.zone)) continue
+      val baseY = getTerrainHeight(ramp.x, ramp.z)
+      if (abs(ramp.yawRad) > 0.7f) {
+        // Along X
+        mb.addRampX(ramp.z, 5.2f, ramp.x - 4.2f, baseY + 0.05f, ramp.x + 4.2f, baseY + 2.3f, 0.35f, 0xFFF59E0B)
+        mb.addBox(ramp.x + 4.1f, baseY + 1.15f, ramp.z, 0.6f, 2.3f, 5.2f, 0xFF1F2937)
+        lightsMb.addBox(ramp.x, baseY + 1.25f, ramp.z - 2.3f, 7.6f, 0.16f, 0.22f, 0xFFFFEA00)
+        lightsMb.addBox(ramp.x, baseY + 1.25f, ramp.z + 2.3f, 7.6f, 0.16f, 0.22f, 0xFFFFEA00)
+      } else {
+        // Along Z
+        mb.addRampZ(ramp.x, 5.2f, ramp.z - 4.2f, baseY + 0.05f, ramp.z + 4.2f, baseY + 2.3f, 0.35f, 0xFFF59E0B)
+        mb.addBox(ramp.x, baseY + 1.15f, ramp.z + 4.1f, 5.2f, 2.3f, 0.6f, 0xFF1F2937)
+        lightsMb.addBox(ramp.x - 2.3f, baseY + 1.25f, ramp.z, 0.22f, 0.16f, 7.6f, 0xFFFFEA00)
+        lightsMb.addBox(ramp.x + 2.3f, baseY + 1.25f, ramp.z, 0.22f, 0.16f, 7.6f, 0xFFFFEA00)
+      }
+    }
+
+    // 2. Enemy Gang Camps (crimson tents, crates & beacon poles)
+    for (camp in BanglaWorldCatalog.gangCamps) {
+      if (!zones.contains(camp.zone)) continue
+      val baseY = getTerrainHeight(camp.x, camp.z)
+      if (!overlapsAnyRoad(camp.x - 3.5f, camp.x + 3.5f, camp.z - 3.5f, camp.z + 3.5f, pad = 1.0f)) {
+        mb.addBox(camp.x, baseY + 0.15f, camp.z, 6.2f, 0.3f, 5.6f, 0xFF3E2723)
+        mb.addBox(camp.x - 2.4f, baseY + 1.4f, camp.z - 1.8f, 1.4f, 2.6f, 1.4f, 0xFF7F1D1D)
+        mb.addBox(camp.x + 2.2f, baseY + 1.0f, camp.z + 1.4f, 1.8f, 1.6f, 1.5f, 0xFF8D6E63)
+        mb.addBox(camp.x, baseY + 3.1f, camp.z - 1.6f, 5.8f, 0.28f, 3.6f, 0xFFB91C1C)
+        mb.addCylinder(camp.x + 2.8f, baseY + 3.2f, camp.z - 2.2f, 0.12f, 0.14f, 6.4f, 6, 0xFF263238)
+        lightsMb.addBox(camp.x + 2.8f, baseY + 6.5f, camp.z - 2.2f, 0.7f, 0.7f, 0.7f, 0xFFFF1744)
+        colliders.add(Aabb2D(camp.x - 3.0f, camp.x - 1.6f, camp.z - 2.5f, camp.z - 1.0f))
+        colliders.add(Aabb2D(camp.x + 1.3f, camp.x + 3.1f, camp.z + 0.6f, camp.z + 2.2f))
+      }
     }
   }
 }

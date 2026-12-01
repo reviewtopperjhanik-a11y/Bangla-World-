@@ -35,6 +35,7 @@ object DynamicMeshFactory {
     return mapOf(
       VehicleType.BICYCLE to buildBicycle(),
       VehicleType.RICKSHAW to buildRickshaw(),
+      VehicleType.MOTORBIKE to buildMotorbike(),
       VehicleType.CNG to buildCng(),
       VehicleType.CAR to buildCar(0xFFD92B3A),
       VehicleType.BUS to buildBus(),
@@ -89,14 +90,36 @@ object DynamicMeshFactory {
   }
 
   fun buildMetroTrainMesh(): GpuMesh {
-    val mb = MeshBuilder(2048)
-    // 3-car white-and-emerald Dhaka MRT-6 Train
-    for (carIdx in -1..1) {
-      val cz = carIdx * 7.2f
-      mb.addBox(0f, 1.3f, cz, 2.6f, 2.2f, 6.6f, 0xFFF5F7F8)
-      mb.addBox(0f, 0.55f, cz, 2.68f, 0.5f, 6.65f, 0xFF008751)
-      mb.addBox(0f, 2.35f, cz, 2.5f, 0.25f, 6.5f, 0xFFCFD8DC)
-      mb.addBox(0f, 1.55f, cz, 2.66f, 0.75f, 5.4f, 0xFF263238) // Windows
+    val mb = MeshBuilder(3072)
+    // 4-car white-and-emerald Dhaka MRT Express Train
+    for (carIdx in -1..2) {
+      val cz = (carIdx - 0.5f) * 6.9f
+      mb.addBox(0f, 1.3f, cz, 2.6f, 2.2f, 6.4f, 0xFFF5F7F8)
+      mb.addBox(0f, 0.55f, cz, 2.68f, 0.5f, 6.45f, 0xFF008751)
+      mb.addBox(0f, 2.35f, cz, 2.5f, 0.25f, 6.3f, 0xFFCFD8DC)
+      mb.addBox(0f, 1.55f, cz, 2.66f, 0.75f, 5.2f, 0xFF263238) // Windows
+    }
+    mb.addBox(0f, 1.15f, 13.55f, 1.9f, 0.42f, 0.14f, 0xFFFFF59D) // Front Headlight
+    mb.addBox(0f, 1.15f, -13.55f, 1.9f, 0.42f, 0.14f, 0xFFFF5252) // Rear Taillight
+    return mb.buildGpuMesh()
+  }
+
+  fun buildGrenadeMesh(): GpuMesh {
+    val mb = MeshBuilder(256)
+    mb.addDome(0f, 0f, 0f, 0.22f, 8, 4, 0xFF2E7D32)
+    mb.addBox(0f, 0.24f, 0f, 0.12f, 0.12f, 0.12f, 0xFFF4B400)
+    return mb.buildGpuMesh()
+  }
+
+  fun buildAerialRingMesh(): GpuMesh {
+    val mb = MeshBuilder(1024)
+    val r = 4.2f
+    val segments = 16
+    for (i in 0 until segments) {
+      val a = (i * 2.0 * Math.PI / segments).toFloat()
+      val rx = kotlin.math.cos(a) * r
+      val ry = kotlin.math.sin(a) * r
+      mb.addBox(rx, ry, 0f, 0.65f, 0.65f, 0.65f, 0xFFF4B400)
     }
     return mb.buildGpuMesh()
   }
@@ -195,6 +218,27 @@ object DynamicMeshFactory {
     mb.addBox(0f, 1.12f, -0.35f, 0.26f, 0.08f, 0.30f, 0xFF212121) // Seat
     mb.addBox(0f, 0.92f, 0.58f, 0.10f, 0.65f, 0.10f, 0xFFB0BEC5)
     mb.addBox(0f, 1.24f, 0.58f, 0.72f, 0.07f, 0.08f, 0xFF37474F) // Handlebar
+    return VehicleMeshSet(mb.buildGpuMesh())
+  }
+
+  private fun buildMotorbike(): VehicleMeshSet {
+    val mb = MeshBuilder(1536)
+    // Sporty Wide Tires
+    mb.addWheel(0f, 0.36f, 0.88f, 0.36f, 0.18f, 0xFF15181C)
+    mb.addWheel(0f, 0.36f, -0.82f, 0.36f, 0.22f, 0xFF15181C)
+    // Black Engine Core & Exhaust
+    mb.addBox(0f, 0.56f, 0.02f, 0.38f, 0.42f, 0.95f, 0xFF263238)
+    mb.addBox(0.24f, 0.44f, -0.58f, 0.10f, 0.12f, 0.78f, 0xFF90A4AE)
+    // Crimson/Emerald Sport Fairing, Fuel Tank & Tail
+    mb.addBox(0f, 0.86f, 0.28f, 0.42f, 0.38f, 0.65f, 0xFFD92B3A) // Tank
+    mb.addBox(0f, 0.96f, 0.76f, 0.46f, 0.44f, 0.58f, 0xFFD92B3A) // Front Fairing
+    mb.addBox(0f, 1.22f, 0.78f, 0.36f, 0.26f, 0.24f, 0xFF1E293B) // Visor
+    mb.addBox(0f, 0.84f, -0.32f, 0.32f, 0.16f, 0.58f, 0xFF1E293B) // Rider Seat
+    mb.addBox(0f, 0.94f, -0.78f, 0.30f, 0.18f, 0.42f, 0xFF008751) // Sport Tail
+    // Handlebar & LED Headlight
+    mb.addBox(0f, 1.12f, 0.54f, 0.78f, 0.07f, 0.08f, 0xFFCFD8DC)
+    mb.addBox(0f, 0.96f, 1.07f, 0.32f, 0.16f, 0.08f, 0xFFE0F2FE)
+    mb.addBox(0f, 0.96f, -1.00f, 0.22f, 0.10f, 0.06f, 0xFFFF1744)
     return VehicleMeshSet(mb.buildGpuMesh())
   }
 

@@ -68,6 +68,13 @@ class GamePersistence(context: Context) {
     val completedMissions = prefs.getStringSet("completed_missions", emptySet()) ?: emptySet()
     val discoveredLandmarks = prefs.getStringSet("discovered_landmarks", emptySet()) ?: emptySet()
     val claimedAchievements = prefs.getStringSet("claimed_achievements", emptySet()) ?: emptySet()
+    val clearedGangCamps = prefs.getStringSet("cleared_gang_camps", emptySet()) ?: emptySet()
+    val completedRaces = prefs.getStringSet("completed_races", emptySet()) ?: emptySet()
+    val stuntJumps = prefs.getInt("stunt_jumps", 0)
+    val radioStation =
+      prefs.getString("radio_station", RadioStation.OFF.name)
+        ?.let { runCatching { RadioStation.valueOf(it) }.getOrNull() }
+        ?: RadioStation.OFF
     val graphics =
       prefs.getString("graphics", GraphicsQuality.MEDIUM.name)
         ?.let { runCatching { GraphicsQuality.valueOf(it) }.getOrNull() }
@@ -105,6 +112,10 @@ class GamePersistence(context: Context) {
       completedMissionIds = completedMissions,
       discoveredLandmarkIds = discoveredLandmarks,
       claimedAchievementIds = claimedAchievements,
+      clearedGangCampIds = clearedGangCamps,
+      completedRaceIds = completedRaces,
+      stuntJumpsCompleted = stuntJumps,
+      radioStation = radioStation,
       graphicsQuality = graphics,
       soundEnabled = sound,
       githubRepo = repo,
@@ -135,6 +146,10 @@ class GamePersistence(context: Context) {
       .putStringSet("completed_missions", state.completedMissionIds)
       .putStringSet("discovered_landmarks", state.discoveredLandmarkIds)
       .putStringSet("claimed_achievements", state.claimedAchievementIds)
+      .putStringSet("cleared_gang_camps", state.clearedGangCampIds)
+      .putStringSet("completed_races", state.completedRaceIds)
+      .putInt("stunt_jumps", state.stuntJumpsCompleted)
+      .putString("radio_station", state.radioStation.name)
       .putString("graphics", state.graphicsQuality.name)
       .putBoolean("sound", state.soundEnabled)
       .putString("github_repo", state.githubRepo)
@@ -165,6 +180,10 @@ data class SavedProgress(
   val completedMissionIds: Set<String>,
   val discoveredLandmarkIds: Set<String>,
   val claimedAchievementIds: Set<String>,
+  val clearedGangCampIds: Set<String>,
+  val completedRaceIds: Set<String>,
+  val stuntJumpsCompleted: Int,
+  val radioStation: RadioStation,
   val graphicsQuality: GraphicsQuality,
   val soundEnabled: Boolean,
   val githubRepo: String,

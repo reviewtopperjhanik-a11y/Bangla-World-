@@ -82,6 +82,7 @@ import com.example.game.MapPackUiItem
 import com.example.game.MissionDefinition
 import com.example.game.OutfitType
 import com.example.game.PropertyDefinition
+import com.example.game.RaceChallengeDefinition
 import com.example.game.VehicleType
 import com.example.game.WeatherMode
 import com.example.game.WorldZone
@@ -141,81 +142,193 @@ fun MissionsModal(
   state: GameUiState,
   onStartMission: (MissionDefinition) -> Unit,
   onCancelMission: () -> Unit,
+  onStartRace: (RaceChallengeDefinition) -> Unit = {},
+  onCancelRace: () -> Unit = {},
   onClose: () -> Unit,
 ) {
-  ModalContainer(title = "মিশন বোর্ড (${state.completedMissionIds.size}/${state.allMissions.size})", onClose = onClose) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      items(state.allMissions) { mission ->
-        val completed = state.completedMissionIds.contains(mission.id)
-        val isActive = state.activeMission?.id == mission.id
-        val zoneNotDownloaded = if (mission.customPackId != null) {
-          !state.installedPackIds.contains(mission.customPackId)
-        } else {
-          !state.installedZones.contains(mission.zone)
-        }
-        val zoneLocked = mission.customPackId == null && !state.unlockedZones.contains(mission.zone)
+  var selectedTab by remember { mutableIntStateOf(0) }
+  ModalContainer(title = "মিশন ও রেস বোর্ড (${state.completedMissionIds.size}/${state.allMissions.size})", onClose = onClose) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      TabRow(
+        selectedTabIndex = selectedTab,
+        containerColor = Color(0xFF15211C),
+        contentColor = BanglaGold,
+      ) {
+        Tab(
+          selected = selectedTab == 0,
+          onClick = { selectedTab = 0 },
+          text = { Text("মিশন (${state.completedMissionIds.size}/${state.allMissions.size})") },
+        )
+        Tab(
+          selected = selectedTab == 1,
+          onClick = { selectedTab = 1 },
+          text = { Text("রেস ও স্টান্ট (${state.completedRaceIds.size}/${BanglaWorldCatalog.raceChallenges.size})") },
+        )
+      }
+      Spacer(Modifier.height(10.dp))
+      if (selectedTab == 0) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          items(state.allMissions) { mission ->
+            val completed = state.completedMissionIds.contains(mission.id)
+            val isActive = state.activeMission?.id == mission.id
+            val zoneNotDownloaded = if (mission.customPackId != null) {
+              !state.installedPackIds.contains(mission.customPackId)
+            } else {
+              !state.installedZones.contains(mission.zone)
+            }
+            val zoneLocked = mission.customPackId == null && !state.unlockedZones.contains(mission.zone)
 
-        Surface(
-          shape = RoundedCornerShape(16.dp),
-          color = Color(0xFF1E2D26),
-          border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (isActive) BanglaGold else HudBorder,
-          ),
-        ) {
-          Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
+            Surface(
+              shape = RoundedCornerShape(16.dp),
+              color = Color(0xFF1E2D26),
+              border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (isActive) BanglaGold else HudBorder,
+              ),
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                if (completed) {
-                  Icon(Icons.Default.CheckCircle, contentDescription = "সম্পন্ন", tint = BanglaEmerald, modifier = Modifier.size(18.dp))
-                  Spacer(Modifier.width(6.dp))
+              Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (completed) {
+                      Icon(Icons.Default.CheckCircle, contentDescription = "সম্পন্ন", tint = BanglaEmerald, modifier = Modifier.size(18.dp))
+                      Spacer(Modifier.width(6.dp))
+                    }
+                    Text(mission.titleBn, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                  }
+                  Text(
+                    "+৳${mission.rewardTaka} • +${mission.rewardCoins}\uD83E\uDE99 • +${mission.rewardGems}\uD83D\uDC8E",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = BanglaGold,
+                    fontWeight = FontWeight.Bold,
+                  )
                 }
-                Text(mission.titleBn, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Spacer(Modifier.height(4.dp))
+                Text(mission.descriptionBn, style = MaterialTheme.typography.bodyMedium, color = HudTextSecondary)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  val reqLabel = mission.requiredVehicle?.titleBn ?: "যেকোনো যানবাহন"
+                  Text(
+                    "$reqLabel • ${mission.timeLimitSec} সেকেন্ড",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HudTextSecondary,
+                  )
+                  when {
+                    isActive -> {
+                      OutlinedButton(onClick = onCancelMission, modifier = Modifier.height(48.dp)) {
+                        Text("বাতিল", color = BanglaCrimson)
+                      }
+                    }
+                    zoneNotDownloaded -> {
+                      Text("ম্যাপ ডাউনলোড নেই (${mission.zone.titleBn})", style = MaterialTheme.typography.labelSmall, color = BanglaGold)
+                    }
+                    zoneLocked -> {
+                      Text("জোন লকড (${mission.zone.titleBn})", style = MaterialTheme.typography.labelSmall, color = BanglaCrimson)
+                    }
+                    else -> {
+                      Button(
+                        onClick = { onStartMission(mission) },
+                        colors = ButtonDefaults.buttonColors(containerColor = BanglaEmerald),
+                        modifier = Modifier.height(48.dp).testTag("start_mission_${mission.id}"),
+                      ) {
+                        Text(if (completed) "আবার খেলুন" else "শুরু করুন")
+                      }
+                    }
+                  }
+                }
               }
+            }
+          }
+        }
+      } else {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          item {
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = Color(0xFF182C23),
+              border = androidx.compose.foundation.BorderStroke(1.dp, BanglaGold.copy(alpha = 0.65f)),
+            ) {
               Text(
-                "+৳${mission.rewardTaka} • +${mission.rewardCoins}\uD83E\uDE99 • +${mission.rewardGems}\uD83D\uDC8E",
+                text = "স্টান্ট জাম্প সম্পন্ন: ${state.stuntJumpsCompleted}টি • গ্যাং আস্তানা ক্লিয়ার: ${state.clearedGangCampIds.size}/${BanglaWorldCatalog.gangCamps.size}",
                 style = MaterialTheme.typography.labelMedium,
                 color = BanglaGold,
                 fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
               )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(mission.descriptionBn, style = MaterialTheme.typography.bodyMedium, color = HudTextSecondary)
-            Spacer(Modifier.height(8.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
+          }
+          items(BanglaWorldCatalog.raceChallenges, key = { it.id }) { race ->
+            val completed = state.completedRaceIds.contains(race.id)
+            val isActive = state.activeRace?.id == race.id
+            val zoneNotDownloaded = !state.installedZones.contains(race.zone)
+            val zoneLocked = !state.unlockedZones.contains(race.zone)
+
+            Surface(
+              shape = RoundedCornerShape(16.dp),
+              color = Color(0xFF1E2D26),
+              border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (isActive) BanglaGold else HudBorder,
+              ),
             ) {
-              val reqLabel = mission.requiredVehicle?.titleBn ?: "যেকোনো যানবাহন"
-              Text(
-                "$reqLabel • ${mission.timeLimitSec} সেকেন্ড",
-                style = MaterialTheme.typography.labelSmall,
-                color = HudTextSecondary,
-              )
-              when {
-                isActive -> {
-                  OutlinedButton(onClick = onCancelMission, modifier = Modifier.height(48.dp)) {
-                    Text("বাতিল", color = BanglaCrimson)
+              Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (completed) {
+                      Icon(Icons.Default.CheckCircle, contentDescription = "সম্পন্ন", tint = BanglaEmerald, modifier = Modifier.size(18.dp))
+                      Spacer(Modifier.width(6.dp))
+                    }
+                    Text(race.titleBn, style = MaterialTheme.typography.titleMedium, color = Color.White)
                   }
+                  Text(
+                    "+৳${race.rewardTaka} • +${race.rewardGems}\uD83D\uDC8E",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = BanglaGold,
+                    fontWeight = FontWeight.Bold,
+                  )
                 }
-                zoneNotDownloaded -> {
-                  Text("ম্যাপ ডাউনলোড নেই (${mission.zone.titleBn})", style = MaterialTheme.typography.labelSmall, color = BanglaGold)
-                }
-                zoneLocked -> {
-                  Text("জোন লকড (${mission.zone.titleBn})", style = MaterialTheme.typography.labelSmall, color = BanglaCrimson)
-                }
-                else -> {
-                  Button(
-                    onClick = { onStartMission(mission) },
-                    colors = ButtonDefaults.buttonColors(containerColor = BanglaEmerald),
-                    modifier = Modifier.height(48.dp).testTag("start_mission_${mission.id}"),
-                  ) {
-                    Text(if (completed) "আবার খেলুন" else "শুরু করুন")
+                Spacer(Modifier.height(4.dp))
+                Text(race.subtitleBn, style = MaterialTheme.typography.bodyMedium, color = HudTextSecondary)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  val modeLabel = if (race.isAerialRings) "আকাশ রিং • হেলিকপ্টার/প্লেন" else "স্ট্রিট রেস • ${race.checkpoints.size} পয়েন্ট"
+                  Text("$modeLabel • ${race.timeLimitSec}s", style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+                  when {
+                    isActive -> {
+                      OutlinedButton(onClick = onCancelRace, modifier = Modifier.height(48.dp).testTag("cancel_race_${race.id}")) {
+                        Text("বাতিল", color = BanglaCrimson)
+                      }
+                    }
+                    zoneNotDownloaded -> {
+                      Text("ম্যাপ ডাউনলোড নেই (${race.zone.titleBn})", style = MaterialTheme.typography.labelSmall, color = BanglaGold)
+                    }
+                    zoneLocked -> {
+                      Text("জোন লকড (${race.zone.titleBn})", style = MaterialTheme.typography.labelSmall, color = BanglaCrimson)
+                    }
+                    else -> {
+                      Button(
+                        onClick = { onStartRace(race) },
+                        colors = ButtonDefaults.buttonColors(containerColor = if (race.isAerialRings) Color(0xFF0284C7) else BanglaEmerald),
+                        modifier = Modifier.height(48.dp).testTag("start_race_${race.id}"),
+                      ) {
+                        Text(if (completed) "আবার রেস" else "শুরু করুন", fontWeight = FontWeight.Bold)
+                      }
+                    }
                   }
                 }
               }
@@ -733,6 +846,21 @@ fun MapAndZonesModal(
                       strokeWidth = 4.6f,
                       cap = StrokeCap.Round,
                     )
+                  }
+
+                  // Expanded 3-Line Dhaka Mega Metro (MRT-6, MRT-1, MRT-5)
+                  drawLine(Color(0xFF10B981), Offset(toX(-46f), toY(-270f)), Offset(toX(-46f), toY(200f)), strokeWidth = 4.4f, cap = StrokeCap.Round)
+                  drawLine(Color(0xFF38BDF8), Offset(toX(-236f), toY(-138f)), Offset(toX(270f), toY(-138f)), strokeWidth = 4.4f, cap = StrokeCap.Round)
+                  drawLine(Color(0xFFF59E0B), Offset(toX(228f), toY(-142f)), Offset(toX(228f), toY(196f)), strokeWidth = 4.4f, cap = StrokeCap.Round)
+
+                  // Stunt Ramps & Active Gang Camps
+                  for (ramp in BanglaWorldCatalog.stuntRamps) {
+                    drawCircle(color = BanglaGold, radius = 3.5f, center = Offset(toX(ramp.x), toY(ramp.z)))
+                  }
+                  for (camp in BanglaWorldCatalog.gangCamps) {
+                    if (!state.clearedGangCampIds.contains(camp.id)) {
+                      drawCircle(color = Color(0xFFEF4444), radius = 6f, center = Offset(toX(camp.x), toY(camp.z)))
+                    }
                   }
 
                   // Buyable Properties

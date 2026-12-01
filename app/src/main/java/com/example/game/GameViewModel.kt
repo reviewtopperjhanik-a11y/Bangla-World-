@@ -77,6 +77,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         completedMissionIds = saved.completedMissionIds,
         discoveredLandmarkIds = saved.discoveredLandmarkIds,
         claimedAchievementIds = saved.claimedAchievementIds,
+        clearedGangCampIds = saved.clearedGangCampIds,
+        completedRaceIds = saved.completedRaceIds,
+        stuntJumpsCompleted = saved.stuntJumpsCompleted,
+        radioStation = saved.radioStation,
         graphicsQuality = saved.graphicsQuality,
         soundEnabled = saved.soundEnabled,
         githubRepo = saved.githubRepo,
@@ -88,13 +92,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
     syncRendererFromState(_uiState.value)
     syncCameraShowcaseMode(_uiState.value)
+    if (saved.clearedGangCampIds.isNotEmpty()) {
+      renderer.commandQueue.add(EngineCommand.SyncClearedCamps(saved.clearedGangCampIds))
+    }
+    if (saved.soundEnabled && saved.radioStation != RadioStation.OFF) {
+      sound.setRadioStation(saved.radioStation)
+    }
 
     if (saved.githubRepo.isNotBlank()) {
       checkForGithubUpdate(silent = true)
       refreshMapManifest(silent = true)
     }
 
-    // Mission timer & Wanted Stars cooldown loop (1s tick)
+    // Mission timer, Race timer & Wanted Stars cooldown loop (1s tick)
     viewModelScope.launch {
       while (true) {
         delay(1000L)
@@ -103,6 +113,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var nextMission = active
         var nextPickedUp = curr.missionPickedUp
         var nextTimeLeft = curr.missionTimeLeftSec
+        var nextRace = curr.activeRace
+        var nextRaceCp = curr.raceCheckpointIndex
+        var nextRaceTimeLeft = curr.raceTimeLeftSec
         var nextToast = curr.toastMessage
         var nextWantedStars = curr.wantedStars
         var nextWantedCd = curr.wantedCooldownSec
@@ -122,6 +135,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             renderer.missionPickedUp = false
           } else {
             nextTimeLeft = nextSec
+          }
+        }
+
+        if (nextRace != null && !curr.isWasted && !curr.showIntroOverlay && !curr.showWelcomeOverlay && curr.activeModal == HudModal.NONE) {
+          val nextRSec = curr.raceTimeLeftSec - 1
+          changed = true
+          if (nextRSec <= 0) {
+            nextRace = null
+            nextRaceCp = 0
+            nextRaceTimeLeft = 0
+            nextToast = "রেসের সময় শেষ! আবার চেষ্টা করুন।"
+            renderer.commandQueue.add(EngineCommand.CancelRace)
+          } else {
+            nextRaceTimeLeft = nextRSec
           }
         }
 
@@ -155,6 +182,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
               activeMission = nextMission,
               missionPickedUp = nextPickedUp,
               missionTimeLeftSec = nextTimeLeft,
+              activeRace = nextRace,
+              raceCheckpointIndex = nextRaceCp,
+              raceTimeLeftSec = nextRaceTimeLeft,
               wantedStars = nextWantedStars,
               wantedCooldownSec = nextWantedCd,
               xp = nextXp,
@@ -184,6 +214,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
       }
     }
+  }
+
+  override fun onCleared() {
+    sound.release()
+    super.onCleared()
   }
 
   private fun currentEpochDay(): Long = System.currentTimeMillis() / 86_400_000L
@@ -256,6 +291,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       var gainedXp = 0
       var nextCompleted = curr.completedMissionIds
       var nextDiscovered = curr.discoveredLandmarkIds
+      var nextClearedCamps = curr.clearedGangCampIds
+      var nextCompletedRaces = curr.completedRaceIds
+      var nextStuntJumps = curr.stuntJumpsCompleted
+      var nextRace = curr.activeRace
+      var nextRaceCp = curr.raceCheckpointIndex
+      var nextRaceTime = curr.raceTimeLeftSec
+      var nextRideActive = curr.rideShareActive
+      var nextRidePicked = curr.rideSharePickedUp
       var nextMission = curr.activeMission
       var nextPickedUp = curr.missionPickedUp
       var nextTimeLeft = curr.missionTimeLeftSec
@@ -290,6 +333,59 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       if (t.heistCompletedRewardTaka > 0) {
         nextTaka += t.heistCompletedRewardTaka
         gainedXp += 50
+      }
+
+      // Gang Camp & Boss Defeat Reward
+      if (t.clearedCampEventId != null && !nextClearedCamps.contains(t.clearedCampEventId)) {
+        nextClearedCamps = nextClearedCamps + t.clearedCampEventId
+        nextTaka += t.clearedCampRewardTaka
+        nextGems += t.clearedCampRewardGems
+        gainedXp += 85
+        sound.playStuntFanfare()
+        nextToast = "গ্যাং আস্তানা ধ্বংস! +৳${t.clearedCampRewardTaka}, +${t.clearedCampRewardGems} জেমস!"
+      }
+
+      // Stunt Jump Landing Bonus
+      if (t.stuntJumpName != null) {
+        nextStuntJumps += 1
+        nextTaka += 200
+        nextCoins += 15
+        gainedXp += 25
+        sound.playStuntFanfare()
+        nextToast = "সুপার স্টান্ট জাম্প (${t.stuntJumpName})! +৳২০০, +১৫ কয়েন"
+      }
+
+      // Street Race / Aerial Rings Events
+      if (t.raceCheckpointReachedEvent && nextRace != null) {
+        nextRaceCp += 1
+        sound.playCoinOrMissionComplete()
+      }
+      if (t.raceCompletedId != null && nextRace != null) {
+        nextTaka += nextRace.rewardTaka
+        nextGems += nextRace.rewardGems
+        gainedXp += 75
+        nextCompletedRaces = nextCompletedRaces + t.raceCompletedId
+        sound.playStuntFanfare()
+        nextToast = "রেস জয়ী: ${nextRace.titleBn}! (+৳${nextRace.rewardTaka}, +${nextRace.rewardGems} জেমস)"
+        nextRace = null
+        nextRaceCp = 0
+        nextRaceTime = 0
+      }
+
+      // Ride-Share Passenger Events
+      if (t.rideSharePickedUpEvent) {
+        nextRidePicked = true
+        sound.playRickshawBell()
+        nextToast = "যাত্রী গাড়িতে উঠেছেন! ${t.rideShareTargetLabel ?: "গন্তব্যে"} পৌঁছে দিন।"
+      }
+      if (t.rideShareCompletedFare > 0) {
+        nextRideActive = false
+        nextRidePicked = false
+        nextTaka += t.rideShareCompletedFare
+        nextCoins += 20
+        gainedXp += 40
+        sound.playCashGrab()
+        nextToast = "রাইড সম্পন্ন! ভাড়া আয়: +৳${t.rideShareCompletedFare}"
       }
 
       // Landmark discovery bonus!
@@ -458,12 +554,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           lastWastedPenaltyTaka = penalty,
           completedMissionIds = nextCompleted,
           discoveredLandmarkIds = nextDiscovered,
+          clearedGangCampIds = nextClearedCamps,
+          completedRaceIds = nextCompletedRaces,
+          stuntJumpsCompleted = nextStuntJumps,
+          activeBossName = null,
+          activeBossHp = 0f,
+          activeBossMaxHp = 0f,
+          activeRace = null,
+          raceCheckpointIndex = 0,
+          raceTimeLeftSec = 0,
+          rideShareActive = false,
+          rideSharePickedUp = false,
           activeMission = null,
           missionPickedUp = false,
           missionTimeLeftSec = 0,
           activeModal = HudModal.NONE,
           toastMessage = null,
         )
+        renderer.commandQueue.add(EngineCommand.CancelRace)
+        renderer.commandQueue.add(EngineCommand.CancelRideShare)
         persistence.saveState(wastedState, lastDailyDay)
         return@update wastedState
       }
@@ -484,7 +593,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         playerYawRad = t.playerYawRad,
         currentSpeedKmh = t.speedKmh,
         currentZone = t.currentZone,
-        nearestLandmarkName = t.nearestLandmarkName,
+        nearestLandmarkName = if (t.ridingMetro && t.ridingMetroLineName != null) t.ridingMetroLineName else t.nearestLandmarkName,
         currentVehicle = t.currentVehicle,
         nearbyVehicle = t.nearbyVehicle,
         nearTongStall = t.nearTongStall,
@@ -512,6 +621,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nearHeistSpotName = t.nearHeistSpotName,
         heistProgress = t.heistProgress,
         heistCooldownSec = t.heistCooldownSec,
+        clearedGangCampIds = nextClearedCamps,
+        activeBossName = t.activeBossName,
+        activeBossHp = t.activeBossHp,
+        activeBossMaxHp = t.activeBossMaxHp,
+        activeRace = nextRace,
+        raceCheckpointIndex = nextRaceCp,
+        raceTimeLeftSec = nextRaceTime,
+        completedRaceIds = nextCompletedRaces,
+        rideShareActive = nextRideActive,
+        rideSharePickedUp = nextRidePicked,
+        rideShareTargetLabel = t.rideShareTargetLabel,
+        stuntJumpsCompleted = nextStuntJumps,
         completedMissionIds = nextCompleted,
         discoveredLandmarkIds = nextDiscovered,
         activeMission = nextMission,
@@ -525,7 +646,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nextLvl != curr.level ||
         nextCrimeCount != curr.crimeCount ||
         nextDiscovered != curr.discoveredLandmarkIds ||
-        nextCompleted != curr.completedMissionIds
+        nextCompleted != curr.completedMissionIds ||
+        nextClearedCamps != curr.clearedGangCampIds ||
+        nextCompletedRaces != curr.completedRaceIds ||
+        nextStuntJumps != curr.stuntJumpsCompleted
       ) {
         persistence.saveState(updated, lastDailyDay)
       }
@@ -669,6 +793,110 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       sound.playRickshawBell()
     } else {
       sound.playHorn()
+    }
+    renderer.commandQueue.add(EngineCommand.TriggerHornScatter)
+  }
+
+  fun setRadioStation(station: RadioStation) {
+    sound.setRadioStation(station)
+    _uiState.update {
+      val updated = it.copy(
+        radioStation = station,
+        toastMessage = if (station == RadioStation.OFF) "FM রেডিও বন্ধ করা হয়েছে।" else "${station.titleBn} (${station.freqLabel}) চালু হয়েছে!",
+      )
+      persistence.saveState(updated, lastDailyDay)
+      updated
+    }
+  }
+
+  fun cycleRadioStation() {
+    val stations = RadioStation.entries
+    val next = stations[(stations.indexOf(_uiState.value.radioStation) + 1) % stations.size]
+    setRadioStation(next)
+  }
+
+  fun callPhoneContact(contact: PhoneContact) {
+    sound.playPhoneRing()
+    _uiState.update { it.copy(activeCallContact = contact) }
+  }
+
+  fun dismissCallDialogue() {
+    _uiState.update { it.copy(activeCallContact = null) }
+  }
+
+  fun acceptMissionFromCall(contact: PhoneContact) {
+    _uiState.update { it.copy(activeCallContact = null) }
+    val mission = _uiState.value.allMissions.firstOrNull { it.id == contact.storyMissionId }
+    if (mission != null) {
+      startMission(mission)
+    }
+  }
+
+  fun startRace(race: RaceChallengeDefinition) {
+    val curr = _uiState.value
+    if (!curr.installedZones.contains(race.zone)) {
+      _uiState.update { it.copy(toastMessage = "আগে ${race.zone.titleBn} ম্যাপ ডাউনলোড করুন!") }
+      return
+    }
+    if (!curr.unlockedZones.contains(race.zone)) {
+      _uiState.update { it.copy(toastMessage = "আগে ${race.zone.titleBn} জোন আনলক করুন!") }
+      return
+    }
+    sound.playCoinOrMissionComplete()
+    renderer.commandQueue.add(EngineCommand.StartRace(race))
+    _uiState.update {
+      val updated = it.copy(
+        showIntroOverlay = false,
+        showWelcomeOverlay = false,
+        activeRace = race,
+        raceCheckpointIndex = 0,
+        raceTimeLeftSec = race.timeLimitSec,
+        activeModal = HudModal.NONE,
+        toastMessage = if (race.isAerialRings) {
+          "আকাশের গোল্ডেন রিং চ্যালেঞ্জ শুরু! হেলিকপ্টার/প্লেন নিয়ে রিং ভেদ করুন!"
+        } else {
+          "রেস শুরু: ${race.titleBn} — গোল্ডেন চেকপয়েন্ট অনুসরণ করুন!"
+        },
+      )
+      syncCameraShowcaseMode(updated)
+      updated
+    }
+  }
+
+  fun cancelRace() {
+    renderer.commandQueue.add(EngineCommand.CancelRace)
+    _uiState.update {
+      it.copy(activeRace = null, raceCheckpointIndex = 0, raceTimeLeftSec = 0)
+    }
+  }
+
+  fun startRideShare() {
+    val curr = _uiState.value
+    val okVehicle = curr.currentVehicle != null &&
+      !curr.currentVehicle.isAircraft &&
+      !curr.currentVehicle.isWatercraft &&
+      !curr.currentVehicle.isTank
+    if (!okVehicle) {
+      _uiState.update { it.copy(toastMessage = "রাইড শেয়ার শুরু করতে আগে বাইক, সিএনজি, কার বা রিকশায় উঠুন!") }
+      return
+    }
+    sound.playPhoneRing()
+    renderer.commandQueue.add(EngineCommand.StartRideShare)
+    _uiState.update {
+      it.copy(
+        rideShareActive = true,
+        rideSharePickedUp = false,
+        rideShareFareTaka = 650,
+        activeModal = HudModal.NONE,
+        toastMessage = "রাইড রিকোয়েস্ট পাওয়া গেছে! সবুজ মার্কার থেকে যাত্রী তুলুন।",
+      )
+    }
+  }
+
+  fun cancelRideShare() {
+    renderer.commandQueue.add(EngineCommand.CancelRideShare)
+    _uiState.update {
+      it.copy(rideShareActive = false, rideSharePickedUp = false, rideShareTargetLabel = null)
     }
   }
 

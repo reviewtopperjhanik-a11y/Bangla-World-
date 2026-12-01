@@ -8,9 +8,11 @@ import com.example.game.BanglaWorldCatalog
 import com.example.game.CameraShowcaseMode
 import com.example.game.CharacterHero
 import com.example.game.CustomCityPackData
+import com.example.game.GangCampInfo
 import com.example.game.GraphicsQuality
 import com.example.game.MissionDefinition
 import com.example.game.OutfitType
+import com.example.game.RaceChallengeDefinition
 import com.example.game.VehicleType
 import com.example.game.WeaponType
 import com.example.game.WeatherMode
@@ -34,6 +36,7 @@ fun maxHpForVehicle(type: VehicleType): Float = when (type) {
   VehicleType.CAR, VehicleType.HELICOPTER, VehicleType.PLANE -> 220f
   VehicleType.BOAT -> 200f
   VehicleType.CNG -> 160f
+  VehicleType.MOTORBIKE -> 145f
   VehicleType.RICKSHAW, VehicleType.BICYCLE -> 110f
 }
 
@@ -64,6 +67,7 @@ data class AiTrafficAgent(
   val alongZ: Boolean = true,
   var hp: Float = 160f,
   var respawnTimer: Float = 0f,
+  var hornPauseTimer: Float = 0f,
 )
 
 data class NpcPedestrian(
@@ -80,6 +84,9 @@ data class NpcPedestrian(
   val pantsColor: Long,
   var hp: Float = 100f,
   var respawnTimer: Float = 0f,
+  var fleeTimer: Float = 0f,
+  var fleeDirX: Float = 0f,
+  var fleeDirZ: Float = 1f,
 )
 
 data class PoliceUnit(
@@ -93,16 +100,44 @@ data class PoliceUnit(
   var walkCycle: Float = 0f,
 )
 
+data class GangAgent(
+  val campId: String,
+  val pos: Vec3,
+  var yawRad: Float,
+  var hp: Float,
+  val maxHp: Float,
+  val isBoss: Boolean,
+  val bossNameBn: String,
+  var fireCooldown: Float = 1.1f,
+  var walkCycle: Float = 0f,
+)
+
+data class MetroTrainState(
+  val lineId: Int,
+  val lineLabelBn: String,
+  val fixedCoord: Float,
+  val deckY: Float,
+  val alongZ: Boolean,
+  val minCoord: Float,
+  val maxCoord: Float,
+  val stationCoords: List<Float>,
+  var pos: Float,
+  var dir: Float,
+  var pauseTimer: Float,
+)
+
 data class Projectile(
   val pos: Vec3,
-  val dirX: Float,
-  val dirY: Float,
-  val dirZ: Float,
+  var dirX: Float,
+  var dirY: Float,
+  var dirZ: Float,
   val speed: Float,
   val damage: Int,
   val fromPlayer: Boolean,
   val explosiveRadius: Float,
   var lifeSec: Float,
+  val gravity: Float = 0f,
+  val isGrenade: Boolean = false,
 )
 
 data class ExplosionEffect(
@@ -172,6 +207,19 @@ data class EngineTelemetry(
   val zoneNotDownloadedEvent: WorldZone? = null,
   val waypointReachedEvent: Boolean = false,
   val trafficHitEvent: Boolean = false,
+  val ridingMetroLineName: String? = null,
+  val activeBossName: String? = null,
+  val activeBossHp: Float = 0f,
+  val activeBossMaxHp: Float = 0f,
+  val clearedCampEventId: String? = null,
+  val clearedCampRewardTaka: Int = 0,
+  val clearedCampRewardGems: Int = 0,
+  val raceCheckpointReachedEvent: Boolean = false,
+  val raceCompletedId: String? = null,
+  val stuntJumpName: String? = null,
+  val rideSharePickedUpEvent: Boolean = false,
+  val rideShareCompletedFare: Int = 0,
+  val rideShareTargetLabel: String? = null,
 )
 
 enum class MissionProgressEvent {
@@ -198,6 +246,12 @@ sealed class EngineCommand {
     val installedZones: Set<WorldZone>,
     val customPacks: List<CustomCityPackData>,
   ) : EngineCommand()
+  data class StartRace(val race: RaceChallengeDefinition) : EngineCommand()
+  data object CancelRace : EngineCommand()
+  data object StartRideShare : EngineCommand()
+  data object CancelRideShare : EngineCommand()
+  data object TriggerHornScatter : EngineCommand()
+  data class SyncClearedCamps(val clearedIds: Set<String>) : EngineCommand()
 }
 
 class BanglaWorldRenderer(
@@ -210,9 +264,6 @@ class BanglaWorldRenderer(
     const val WORLD_MAX_X = BanglaWorldCatalog.WORLD_MAX_X
     const val WORLD_MIN_Z = BanglaWorldCatalog.WORLD_MIN_Z
     const val WORLD_MAX_Z = BanglaWorldCatalog.WORLD_MAX_Z
-    const val METRO_TRACK_X = -46f
-    const val METRO_DECK_Y = 9.0f
-    val METRO_STATIONS = listOf(-180f, -95f, 25f, 118f)
   }
 
   private lateinit var shader: ShaderProgram
@@ -224,6 +275,8 @@ class BanglaWorldRenderer(
   private var vehicleDecalMeshes: Map<VehicleType, TexturedGpuMesh> = emptyMap()
   private var playerMeshes: PlayerMeshSet? = null
   private var metroTrainMesh: GpuMesh? = null
+  private var grenadeMesh: GpuMesh? = null
+  private var aerialRingMesh: GpuMesh? = null
   private var beaconMesh: GpuMesh? = null
   private var rainDropMesh: GpuMesh? = null
   private var coinMesh: GpuMesh? = null
@@ -238,6 +291,8 @@ class BanglaWorldRenderer(
   private var smokePuffMesh: GpuMesh? = null
   private var shaderTimeSec = 0f
   private var rainMix = 0f
+  private var surfaceAspectRatio = 16f / 9f
+  private var currentFovDeg = 56f
 
   private val projMatrix = FloatArray(16)
   private val viewMatrix = FloatArray(16)
@@ -327,10 +382,77 @@ class BanglaWorldRenderer(
     }
   }
 
-  // MRT-6 Metro State (-180 Uttara .. +118 Motijheel)
-  private var metroZ = -95f
-  private var metroDir = 1f
-  private var metroPauseTimer = 2.0f
+  // 3-Line Dhaka Mega Metro Trains (MRT-6, MRT-1, MRT-5)
+  private val metroTrains = listOf(
+    MetroTrainState(
+      lineId = 0,
+      lineLabelBn = "MRT-6 (উত্তরা ↔ কমলাপুর)",
+      fixedCoord = DhakaWorldBuilder.METRO_6_TRACK_X,
+      deckY = DhakaWorldBuilder.METRO_6_DECK_Y,
+      alongZ = true,
+      minCoord = -260f,
+      maxCoord = 192f,
+      stationCoords = listOf(-254f, -185f, -138f, -90f, 25f, 114f, 186f),
+      pos = -90f,
+      dir = 1f,
+      pauseTimer = 1.8f,
+    ),
+    MetroTrainState(
+      lineId = 1,
+      lineLabelBn = "MRT-1 (এয়ারপোর্ট ↔ বাড্ডা)",
+      fixedCoord = DhakaWorldBuilder.METRO_1_TRACK_Z,
+      deckY = DhakaWorldBuilder.METRO_1_DECK_Y,
+      alongZ = false,
+      minCoord = -224f,
+      maxCoord = 264f,
+      stationCoords = listOf(-218f, -168f, -46f, 55f, 155f, 258f),
+      pos = -46f,
+      dir = 1f,
+      pauseTimer = 2.4f,
+    ),
+    MetroTrainState(
+      lineId = 2,
+      lineLabelBn = "MRT-5 (গুলশান ↔ যাত্রাবাড়ী)",
+      fixedCoord = DhakaWorldBuilder.METRO_5_TRACK_X,
+      deckY = DhakaWorldBuilder.METRO_5_DECK_Y,
+      alongZ = true,
+      minCoord = -142f,
+      maxCoord = 176f,
+      stationCoords = listOf(-138f, -80f, 10f, 98f, 170f),
+      pos = 10f,
+      dir = -1f,
+      pauseTimer = 1.5f,
+    ),
+  )
+  private var ridingMetroLineIdx = 0
+  private var lastBoardedMetroSpot: MetroStationSpot? = null
+
+  // Stunt ramp air physics, Gang camps, Races & Ride-Share state
+  private var vehicleAirOffsetY = 0f
+  private var vehicleAirVelY = 0f
+  private var activeStuntRampName: String? = null
+  private var vehiclePeakAirHeight = 0f
+  private var pendingStuntJumpName: String? = null
+
+  private val gangAgents = mutableListOf<GangAgent>()
+  private val clearedGangCampIds = mutableSetOf<String>()
+  private var pendingClearedCampEvent: GangCampInfo? = null
+
+  private var activeRace: RaceChallengeDefinition? = null
+  private var raceCheckpointIdx = 0
+  private var pendingRaceCheckpoint = false
+  private var pendingRaceCompletedId: String? = null
+
+  private var rideShareActive = false
+  private var rideSharePickedUp = false
+  private var rideSharePickupX = 0f
+  private var rideSharePickupZ = 0f
+  private var rideShareDropX = 0f
+  private var rideShareDropZ = 0f
+  private var rideShareFare = 0
+  private var rideShareTargetLabel: String? = null
+  private var pendingRideSharePickedUp = false
+  private var pendingRideShareCompletedFare = 0
 
   private val camPos = Vec3(26f, 22f, -124f)
   private val camLookAt = Vec3(0f, 8f, -80f)
@@ -339,11 +461,14 @@ class BanglaWorldRenderer(
   private val baseWorldVehicles = listOf(
     ParkedVehicle(VehicleType.RICKSHAW, Vec3(-4.0f, 0f, 10f), 0.1f),
     ParkedVehicle(VehicleType.BICYCLE, Vec3(4.0f, 0f, 14f), -0.3f),
+    ParkedVehicle(VehicleType.MOTORBIKE, Vec3(5.2f, 0f, 4f), -0.2f),
     ParkedVehicle(VehicleType.CNG, Vec3(-4.0f, 0f, -8f), 0f),
     ParkedVehicle(VehicleType.CAR, Vec3(4.0f, 0f, -20f), 3.14f),
     ParkedVehicle(VehicleType.BUS, Vec3(-4.0f, 0f, 68f), 0f),
     ParkedVehicle(VehicleType.RICKSHAW, Vec3(58f, 0f, 82f), 1.2f),
     ParkedVehicle(VehicleType.BICYCLE, Vec3(54f, 0f, -16f), -1.5f),
+    ParkedVehicle(VehicleType.MOTORBIKE, Vec3(198f, 0f, -22f), -1.57f),   // Hatirjheel-Gulshan superbike
+    ParkedVehicle(VehicleType.MOTORBIKE, Vec3(584f, 0f, 800f), 0f),       // Cox's Bazar Marine Drive bike
     ParkedVehicle(VehicleType.CNG, Vec3(-156f, 0f, 34f), 1.57f),          // Mirpur Stadium gate
     ParkedVehicle(VehicleType.CAR, Vec3(178f, 0f, 80f), -1.57f),          // Motijheel Shapla Chattar
     ParkedVehicle(VehicleType.RICKSHAW, Vec3(-108f, 0f, 138f), 0.2f),     // New Market
@@ -604,6 +729,46 @@ class BanglaWorldRenderer(
       }
     }
     pedestrians = activePeds
+    syncGangAgents()
+  }
+
+  private fun syncGangAgents() {
+    gangAgents.clear()
+    for (camp in BanglaWorldCatalog.gangCamps) {
+      if (!installedZones.contains(camp.zone)) continue
+      if (clearedGangCampIds.contains(camp.id)) continue
+      for (i in 0 until camp.guardCount) {
+        val ang = (i * 2.0 * PI / maxOf(1, camp.guardCount)).toFloat()
+        val gx = camp.x + cos(ang) * 4.8f
+        val gz = camp.z + sin(ang) * 4.8f
+        val gy = DhakaWorldBuilder.getTerrainHeight(gx, gz)
+        gangAgents.add(
+          GangAgent(
+            campId = camp.id,
+            pos = Vec3(gx, gy, gz),
+            yawRad = ang + PI.toFloat(),
+            hp = 110f,
+            maxHp = 110f,
+            isBoss = false,
+            bossNameBn = camp.bossNameBn,
+            fireCooldown = 0.8f + i * 0.25f,
+          ),
+        )
+      }
+      val bossHp = 340f
+      gangAgents.add(
+        GangAgent(
+          campId = camp.id,
+          pos = Vec3(camp.x, DhakaWorldBuilder.getTerrainHeight(camp.x, camp.z), camp.z),
+          yawRad = 0f,
+          hp = bossHp,
+          maxHp = bossHp,
+          isBoss = true,
+          bossNameBn = camp.bossNameBn,
+          fireCooldown = 1.0f,
+        ),
+      )
+    }
   }
 
   private fun isCoordInstalled(x: Float, z: Float): Boolean {
@@ -635,6 +800,8 @@ class BanglaWorldRenderer(
     pendingGlbAsset.set(null)
     ensureGlbCharacterReady()
     metroTrainMesh = DynamicMeshFactory.buildMetroTrainMesh()
+    grenadeMesh = DynamicMeshFactory.buildGrenadeMesh()
+    aerialRingMesh = DynamicMeshFactory.buildAerialRingMesh()
     beaconMesh = DynamicMeshFactory.buildBeaconMesh()
     rainDropMesh = DynamicMeshFactory.buildRainDropMesh()
     coinMesh = DynamicMeshFactory.buildCoinMesh()
@@ -683,8 +850,8 @@ class BanglaWorldRenderer(
 
   override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
     GLES20.glViewport(0, 0, width, height)
-    val ratio = width.toFloat() / maxOf(1, height).toFloat()
-    Matrix.perspectiveM(projMatrix, 0, 56f, ratio, 0.4f, 1100f)
+    surfaceAspectRatio = width.toFloat() / maxOf(1, height).toFloat()
+    Matrix.perspectiveM(projMatrix, 0, currentFovDeg, surfaceAspectRatio, 0.4f, 1100f)
   }
 
   override fun onDrawFrame(gl: GL10?) {
@@ -719,7 +886,13 @@ class BanglaWorldRenderer(
       stepResult.explosionTriggered ||
       stepResult.hitConfirmed ||
       stepResult.reloadedEvent ||
-      stepResult.heistCompletedRewardTaka > 0
+      stepResult.heistCompletedRewardTaka > 0 ||
+      stepResult.clearedCampEventId != null ||
+      stepResult.raceCheckpointReachedEvent ||
+      stepResult.raceCompletedId != null ||
+      stepResult.stuntJumpName != null ||
+      stepResult.rideSharePickedUpEvent ||
+      stepResult.rideShareCompletedFare > 0
     ) {
       telemetryAccum = 0f
       pendingCoins = 0
@@ -735,6 +908,12 @@ class BanglaWorldRenderer(
       pendingReloadedEvent = false
       pendingHeistRewardTaka = 0
       pendingHeistWantedStars = 0
+      pendingClearedCampEvent = null
+      pendingRaceCheckpoint = false
+      pendingRaceCompletedId = null
+      pendingStuntJumpName = null
+      pendingRideSharePickedUp = false
+      pendingRideShareCompletedFare = 0
       onTelemetry(stepResult)
     }
   }
@@ -798,8 +977,24 @@ class BanglaWorldRenderer(
           aimModeActive = false
           if (ridingMetro) {
             ridingMetro = false
-            playerPos.x = METRO_TRACK_X + 9.5f
-            playerPos.z = metroZ.coerceIn(-182f, 120f)
+            val train = metroTrains[ridingMetroLineIdx]
+            val exitSpot = worldBuild?.metroStationSpots
+              ?.filter { it.lineId == ridingMetroLineIdx }
+              ?.minByOrNull { spot ->
+                val coord = if (train.alongZ) spot.trackZ else spot.trackX
+                abs(coord - train.pos)
+              } ?: lastBoardedMetroSpot
+            if (exitSpot != null) {
+              playerPos.x = exitSpot.groundX
+              playerPos.z = exitSpot.groundZ
+            } else if (train.alongZ) {
+              playerPos.x = train.fixedCoord + 9.5f
+              playerPos.z = train.pos.coerceIn(train.minCoord, train.maxCoord)
+            } else {
+              playerPos.x = train.pos.coerceIn(train.minCoord, train.maxCoord)
+              playerPos.z = train.fixedCoord + 9.5f
+            }
+            pushOutWorld(playerPos, 0.65f)
             playerPos.y = DhakaWorldBuilder.getTerrainHeight(playerPos.x, playerPos.z)
             playerVelY = 0f
           } else if (currentVehicleIdx != null) {
@@ -807,6 +1002,9 @@ class BanglaWorldRenderer(
             val groundAtVeh = DhakaWorldBuilder.getTerrainHeight(v.pos.x, v.pos.z)
             if (!v.type.isAircraft || playerPos.y <= groundAtVeh + 2.8f) {
               v.speed = 0f
+              vehicleAirOffsetY = 0f
+              vehicleAirVelY = 0f
+              activeStuntRampName = null
               currentVehicleIdx = null
               if (v.type.isWatercraft) {
                 val dryPos = findNearestDrySpot(v.pos.x, v.pos.z)
@@ -829,23 +1027,41 @@ class BanglaWorldRenderer(
               playerVelY = 0f
             }
           } else {
-            val distToTrain = Math3D.dist2D(playerPos.x, playerPos.z, METRO_TRACK_X, metroZ)
-            val nearestStation = worldBuild?.metroStations?.minByOrNull {
-              Math3D.dist2D(playerPos.x, playerPos.z, it.x, it.z)
+            val nearestSpot = worldBuild?.metroStationSpots?.minByOrNull {
+              Math3D.dist2D(playerPos.x, playerPos.z, it.groundX, it.groundZ)
             }
-            val distToStation = nearestStation?.let {
-              Math3D.dist2D(playerPos.x, playerPos.z, it.x, it.z)
+            val distToStation = nearestSpot?.let {
+              Math3D.dist2D(playerPos.x, playerPos.z, it.groundX, it.groundZ)
             } ?: Float.MAX_VALUE
 
-            if (distToStation < 14f || distToTrain < 18f) {
-              if (distToStation < 14f && nearestStation != null && distToTrain >= 18f) {
-                metroZ = nearestStation.z
-                metroPauseTimer = 2.5f
+            val nearestTrainPair = metroTrains.mapIndexed { idx, t ->
+              val tx = if (t.alongZ) t.fixedCoord else t.pos
+              val tz = if (t.alongZ) t.pos else t.fixedCoord
+              idx to Math3D.dist2D(playerPos.x, playerPos.z, tx, tz)
+            }.minByOrNull { it.second }
+
+            val distToTrain = nearestTrainPair?.second ?: Float.MAX_VALUE
+
+            if (distToStation < 14.5f || distToTrain < 18.5f) {
+              val lineIdx = if (distToStation < 14.5f && nearestSpot != null) {
+                nearestSpot.lineId
+              } else {
+                nearestTrainPair?.first ?: 0
+              }
+              val train = metroTrains[lineIdx]
+              if (distToStation < 14.5f && nearestSpot != null) {
+                lastBoardedMetroSpot = nearestSpot
+                val targetCoord = if (train.alongZ) nearestSpot.trackZ else nearestSpot.trackX
+                if (abs(train.pos - targetCoord) > 18f) {
+                  train.pos = targetCoord
+                  train.pauseTimer = 2.4f
+                }
               }
               ridingMetro = true
-              playerPos.x = METRO_TRACK_X
-              playerPos.y = METRO_DECK_Y + 0.9f
-              playerPos.z = metroZ
+              ridingMetroLineIdx = lineIdx
+              playerPos.x = if (train.alongZ) train.fixedCoord else train.pos
+              playerPos.y = train.deckY + 0.9f
+              playerPos.z = if (train.alongZ) train.pos else train.fixedCoord
               playerVelY = 0f
             } else {
               var bestIdx: Int? = null
@@ -860,6 +1076,9 @@ class BanglaWorldRenderer(
               }
               if (bestIdx != null) {
                 currentVehicleIdx = bestIdx
+                vehicleAirOffsetY = 0f
+                vehicleAirVelY = 0f
+                activeStuntRampName = null
                 worldVehicles[bestIdx].speed = 0f
                 playerYaw = worldVehicles[bestIdx].yawRad
                 camYawOffset = worldVehicles[bestIdx].yawRad
@@ -1000,6 +1219,90 @@ class BanglaWorldRenderer(
             playerVelY = 0f
           }
         }
+        is EngineCommand.StartRace -> {
+          activeRace = cmd.race
+          raceCheckpointIdx = 0
+          val firstCp = cmd.race.checkpoints.firstOrNull()
+          if (firstCp != null) {
+            gpsWaypointX = firstCp.x
+            gpsWaypointZ = firstCp.z
+            if (Math3D.dist2D(playerPos.x, playerPos.z, firstCp.x, firstCp.z) > 120f) {
+              val sx = (firstCp.x - 14f).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
+              val sz = (firstCp.z - 14f).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
+              currentVehicleIdx?.let { vIdx ->
+                val v = worldVehicles[vIdx]
+                v.pos.x = sx
+                v.pos.z = sz
+                v.pos.y = if (cmd.race.isAerialRings) 16f else DhakaWorldBuilder.getTerrainHeight(sx, sz)
+                v.speed = 0f
+                playerPos.x = sx; playerPos.y = v.pos.y; playerPos.z = sz
+              } ?: run {
+                playerPos.x = sx; playerPos.z = sz
+                playerPos.y = DhakaWorldBuilder.getTerrainHeight(sx, sz)
+              }
+            }
+          }
+        }
+        is EngineCommand.CancelRace -> {
+          activeRace = null
+          raceCheckpointIdx = 0
+        }
+        is EngineCommand.StartRideShare -> {
+          val playerZone = zoneAt(playerPos.x, playerPos.z)
+          val zoneLandmarks = BanglaWorldCatalog.landmarks.filter { installedZones.contains(it.zone) }
+          val nearRoadSpot = BanglaWorldCatalog.roadNetwork
+            .filter { zoneAt(it.cx, it.cz) == playerZone }
+            .minByOrNull { Math3D.dist2D(playerPos.x, playerPos.z, it.cx, it.cz) }
+          val px = ((nearRoadSpot?.cx ?: playerPos.x) * 0.35f + playerPos.x * 0.65f + 12f).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
+          val pz = ((nearRoadSpot?.cz ?: playerPos.z) * 0.35f + playerPos.z * 0.65f + 8f).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
+          val destCandidates = zoneLandmarks.filter {
+            val d = Math3D.dist2D(px, pz, it.x, it.z)
+            d in 95f..360f
+          }.ifEmpty { zoneLandmarks.filter { Math3D.dist2D(px, pz, it.x, it.z) > 45f } }
+          val dest = destCandidates.randomOrNull() ?: BanglaWorldCatalog.landmarks.first()
+          val tripDist = Math3D.dist2D(px, pz, dest.x, dest.z)
+          rideSharePickupX = px
+          rideSharePickupZ = pz
+          rideShareDropX = dest.x
+          rideShareDropZ = dest.z
+          rideShareFare = (320 + (tripDist * 2.4f).toInt()).coerceIn(350, 1450)
+          rideShareTargetLabel = dest.nameBn
+          rideSharePickedUp = false
+          rideShareActive = true
+        }
+        is EngineCommand.CancelRideShare -> {
+          rideShareActive = false
+          rideSharePickedUp = false
+          rideShareTargetLabel = null
+        }
+        is EngineCommand.TriggerHornScatter -> {
+          scarePedestriansNear(playerPos.x, playerPos.z, 18f, 3.6f)
+          for (agent in aiTraffic) {
+            if (agent.respawnTimer > 0f) continue
+            if (Math3D.dist2D(playerPos.x, playerPos.z, agent.pos.x, agent.pos.z) < 20f) {
+              agent.hornPauseTimer = 1.9f
+            }
+          }
+        }
+        is EngineCommand.SyncClearedCamps -> {
+          clearedGangCampIds.clear()
+          clearedGangCampIds.addAll(cmd.clearedIds)
+          syncGangAgents()
+        }
+      }
+    }
+  }
+
+  private fun scarePedestriansNear(ox: Float, oz: Float, radius: Float, duration: Float) {
+    for (npc in pedestrians) {
+      if (npc.respawnTimer > 0f) continue
+      val dx = npc.pos.x - ox
+      val dz = npc.pos.z - oz
+      val d = sqrt(dx * dx + dz * dz)
+      if (d < radius && d > 0.05f) {
+        npc.fleeTimer = maxOf(npc.fleeTimer, duration)
+        npc.fleeDirX = dx / d
+        npc.fleeDirZ = dz / d
       }
     }
   }
@@ -1010,30 +1313,37 @@ class BanglaWorldRenderer(
     }
     rotorAngle = (rotorAngle + dt * 16f) % (2f * PI.toFloat())
 
-    // 1. Update MRT-6 Metro Rail (-180 Uttara, -95 Mirpur-10, +25 Farmgate, +118 Motijheel)
-    if (metroPauseTimer > 0f) {
-      metroPauseTimer -= dt
-    } else {
-      val prevZ = metroZ
-      metroZ += metroDir * 20f * dt
-      for (sz in METRO_STATIONS) {
-        if ((prevZ < sz && metroZ >= sz) || (prevZ > sz && metroZ <= sz)) {
-          metroZ = sz
-          metroPauseTimer = 2.8f
-          if (sz >= 118f) metroDir = -1f
-          if (sz <= -180f) metroDir = 1f
-          break
+    // 1. Update 3-Line Dhaka Mega Metro Trains (MRT-6, MRT-1, MRT-5)
+    for (train in metroTrains) {
+      if (train.pauseTimer > 0f) {
+        train.pauseTimer -= dt
+      } else {
+        val prevPos = train.pos
+        train.pos += train.dir * 22f * dt
+        for (sc in train.stationCoords) {
+          if ((prevPos < sc && train.pos >= sc) || (prevPos > sc && train.pos <= sc)) {
+            train.pos = sc
+            train.pauseTimer = 2.4f
+            if (sc >= train.stationCoords.last() - 1f) train.dir = -1f
+            if (sc <= train.stationCoords.first() + 1f) train.dir = 1f
+            break
+          }
         }
+        if (train.pos > train.maxCoord) { train.pos = train.maxCoord; train.dir = -1f }
+        if (train.pos < train.minCoord) { train.pos = train.minCoord; train.dir = 1f }
       }
-      if (metroZ > 120f) { metroZ = 120f; metroDir = -1f }
-      if (metroZ < -182f) { metroZ = -182f; metroDir = 1f }
     }
 
-    // 2. Update AI Traffic (follows bridge ramps + yields to player + spatial grid guard)
-    for (agent in aiTraffic) {
+    // 2. Update AI Traffic (follows bridge ramps + yields to player/horn/ahead traffic)
+    for (agentIdx in aiTraffic.indices) {
+      val agent = aiTraffic[agentIdx]
       if (agent.respawnTimer > 0f) {
         agent.respawnTimer = (agent.respawnTimer - dt).coerceAtLeast(0f)
         if (agent.respawnTimer == 0f) agent.hp = 160f
+        continue
+      }
+      if (agent.hornPauseTimer > 0f) {
+        agent.hornPauseTimer = (agent.hornPauseTimer - dt).coerceAtLeast(0f)
         continue
       }
       val step = agent.speed * dt
@@ -1041,10 +1351,21 @@ class BanglaWorldRenderer(
       val nextZ = if (agent.alongZ) agent.pos.z + agent.dir * step else agent.pos.z
 
       val distToPlayer = Math3D.dist2D(nextX, nextZ, playerPos.x, playerPos.z)
-      val blockRadius = agent.type.collisionRadius + (currentVehicleIdx?.let { worldVehicles[it].type.collisionRadius } ?: 0.8f) + 1.5f
+      val blockRadius = agent.type.collisionRadius + (currentVehicleIdx?.let { worldVehicles[it].type.collisionRadius } ?: 0.8f) + 1.8f
       if (distToPlayer < blockRadius && abs(agent.pos.y - playerPos.y) < 3.0f) {
         continue
       }
+      var trafficBlocked = false
+      for (otherIdx in aiTraffic.indices) {
+        if (otherIdx == agentIdx) continue
+        val other = aiTraffic[otherIdx]
+        if (other.respawnTimer > 0f) continue
+        if (Math3D.dist2D(nextX, nextZ, other.pos.x, other.pos.z) < agent.type.collisionRadius + other.type.collisionRadius + 1.5f) {
+          trafficBlocked = true
+          break
+        }
+      }
+      if (trafficBlocked) continue
 
       if (agent.alongZ) {
         agent.pos.z = nextZ
@@ -1073,11 +1394,30 @@ class BanglaWorldRenderer(
       worldBuild?.colliderGrid?.pushOutAll(agent.pos, agent.type.collisionRadius * 0.9f)
     }
 
-    // 3. Update Animated NPC Pedestrians across Bangladesh
+    // 3. Update Animated NPC Pedestrians (patrol + panic flee from horn/gunfire)
     for (npc in pedestrians) {
       if (npc.respawnTimer > 0f) {
         npc.respawnTimer = (npc.respawnTimer - dt).coerceAtLeast(0f)
-        if (npc.respawnTimer == 0f) npc.hp = 100f
+        if (npc.respawnTimer == 0f) {
+          npc.hp = 100f
+          npc.fleeTimer = 0f
+        }
+        continue
+      }
+      if (npc.fleeTimer > 0f) {
+        npc.fleeTimer = (npc.fleeTimer - dt).coerceAtLeast(0f)
+        val runSpeed = npc.walkSpeed * 2.4f
+        val desiredYaw = kotlin.math.atan2(npc.fleeDirX, npc.fleeDirZ)
+        npc.yawRad = Math3D.lerpAngle(npc.yawRad, desiredYaw, dt * 10f)
+        val nx = (npc.pos.x + npc.fleeDirX * runSpeed * dt).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
+        val nz = (npc.pos.z + npc.fleeDirZ * runSpeed * dt).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
+        if (!DhakaWorldBuilder.isWaterAt(nx, nz)) {
+          npc.pos.x = nx
+          npc.pos.z = nz
+          pushOutWorld(npc.pos, 0.55f)
+        }
+        npc.walkCycle += dt * runSpeed * 2.4f
+        npc.pos.y = DhakaWorldBuilder.getTerrainHeight(npc.pos.x, npc.pos.z)
         continue
       }
       val targetX = if (npc.forward) npc.endX else npc.startX
@@ -1129,11 +1469,16 @@ class BanglaWorldRenderer(
       playerMoveSpeedRatio = 0f
       isPlayerAirborne = false
     } else if (ridingMetro) {
-      playerPos.x = METRO_TRACK_X
-      playerPos.y = METRO_DECK_Y + 0.9f
-      playerPos.z = metroZ
-      playerYaw = if (metroDir > 0) 0f else PI.toFloat()
-      speedKmh = if (metroPauseTimer > 0f) 0 else 72
+      val activeTrain = metroTrains[ridingMetroLineIdx]
+      playerPos.x = if (activeTrain.alongZ) activeTrain.fixedCoord else activeTrain.pos
+      playerPos.y = activeTrain.deckY + 0.9f
+      playerPos.z = if (activeTrain.alongZ) activeTrain.pos else activeTrain.fixedCoord
+      playerYaw = if (activeTrain.alongZ) {
+        if (activeTrain.dir > 0) 0f else PI.toFloat()
+      } else {
+        if (activeTrain.dir > 0) PI.toFloat() * 0.5f else -PI.toFloat() * 0.5f
+      }
+      speedKmh = if (activeTrain.pauseTimer > 0f) 0 else 78
     } else if (vIdx != null) {
       val v = worldVehicles[vIdx]
       val forwardInput = when {
@@ -1262,7 +1607,42 @@ class BanglaWorldRenderer(
           }
 
           if (!v.type.isWatercraft) {
-            v.pos.y = DhakaWorldBuilder.getTerrainHeight(v.pos.x, v.pos.z)
+            val baseTerrain = DhakaWorldBuilder.getTerrainHeight(v.pos.x, v.pos.z)
+            var rampElevation = 0f
+            for (ramp in BanglaWorldCatalog.stuntRamps) {
+              val dx = v.pos.x - ramp.x
+              val dz = v.pos.z - ramp.z
+              val localFwd = dx * sin(ramp.yawRad) + dz * cos(ramp.yawRad)
+              val localRight = dx * cos(ramp.yawRad) - dz * sin(ramp.yawRad)
+              if (abs(localRight) <= 3.1f && localFwd in -4.8f..4.8f) {
+                val frac = ((localFwd + 4.8f) / 9.6f).coerceIn(0f, 1f)
+                val h = frac * 3.2f
+                if (h > rampElevation) {
+                  rampElevation = h
+                  if (frac > 0.72f && abs(v.speed) >= 20f && vehicleAirOffsetY <= 0.45f) {
+                    vehicleAirVelY = maxOf(vehicleAirVelY, (abs(v.speed) * 0.24f).coerceIn(7.5f, 15.5f))
+                    activeStuntRampName = ramp.nameBn
+                  }
+                }
+              }
+            }
+            if (vehicleAirOffsetY > 0f || vehicleAirVelY > 0f) {
+              vehicleAirVelY -= 21f * subDt
+              vehicleAirOffsetY += vehicleAirVelY * subDt
+              vehiclePeakAirHeight = maxOf(vehiclePeakAirHeight, vehicleAirOffsetY)
+              if (vehicleAirOffsetY <= rampElevation) {
+                vehicleAirOffsetY = rampElevation
+                if (vehicleAirVelY < -2f && vehiclePeakAirHeight > 2.3f && activeStuntRampName != null) {
+                  pendingStuntJumpName = activeStuntRampName
+                }
+                vehicleAirVelY = 0f
+                vehiclePeakAirHeight = 0f
+                activeStuntRampName = null
+              }
+            } else {
+              vehicleAirOffsetY = rampElevation
+            }
+            v.pos.y = baseTerrain + vehicleAirOffsetY
           }
         }
         if (collidedAny) {
@@ -1463,10 +1843,12 @@ class BanglaWorldRenderer(
         val drivingTank = vIdx != null && worldVehicles[vIdx].type.isTank
         val footAiming = vIdx == null && !ridingMetro && aimModeActive
         val camDist = when {
-          ridingMetro -> 20f
+          ridingMetro -> 22f
           vIdx != null && worldVehicles[vIdx].type.isAircraft -> 16.5f
           drivingTank && aimModeActive -> 7.6f
+          vIdx != null && worldVehicles[vIdx].type == VehicleType.MOTORBIKE -> 6.4f
           vIdx != null -> 9.6f
+          footAiming && equippedWeapon == WeaponType.SNIPER -> 1.55f
           footAiming -> 4.0f
           else -> 6.8f
         }
@@ -1474,7 +1856,7 @@ class BanglaWorldRenderer(
           camYawOffset = Math3D.lerpAngle(camYawOffset, playerYaw, dt * 1.8f)
         }
         val lookAngle = camYawOffset
-        val shoulderShift = if (footAiming) 0.52f else 0f
+        val shoulderShift = if (footAiming && equippedWeapon == WeaponType.SNIPER) 0.15f else if (footAiming) 0.52f else 0f
         val lookOffsetX = -cos(lookAngle) * shoulderShift
         val lookOffsetZ = sin(lookAngle) * shoulderShift
         val lookHeight = when {
@@ -1500,6 +1882,15 @@ class BanglaWorldRenderer(
       }
     }
 
+    // Smooth Sniper optical scope FOV zoom
+    val desiredFov = if (cameraShowcaseMode == CameraShowcaseMode.GAMEPLAY &&
+      vIdx == null && !ridingMetro && aimModeActive && equippedWeapon == WeaponType.SNIPER
+    ) 24f else 56f
+    if (abs(currentFovDeg - desiredFov) > 0.15f) {
+      currentFovDeg = Math3D.lerp(currentFovDeg, desiredFov, dt * 10f)
+      Matrix.perspectiveM(projMatrix, 0, currentFovDeg, surfaceAspectRatio, 0.4f, 1100f)
+    }
+
     // 6. Detect nearby interactables
     var nearbyVeh: VehicleType? = null
     if (vIdx == null && !ridingMetro) {
@@ -1515,7 +1906,9 @@ class BanglaWorldRenderer(
 
     val nearTong = worldBuild?.tongStalls?.any { Math3D.dist2D(playerPos.x, playerPos.z, it.x, it.z) < 5.0f } ?: false
     val nearPump = worldBuild?.fuelPumps?.any { Math3D.dist2D(playerPos.x, playerPos.z, it.x, it.z) < 6.5f } ?: false
-    val nearStation = worldBuild?.metroStations?.any { Math3D.dist2D(playerPos.x, playerPos.z, it.x, it.z) < 14f } ?: false
+    val nearStation = worldBuild?.metroStationSpots?.any {
+      Math3D.dist2D(playerPos.x, playerPos.z, it.groundX, it.groundZ) < 14.5f
+    } ?: false
     val nearRepair = worldBuild?.repairGarages?.any { Math3D.dist2D(playerPos.x, playerPos.z, it.x, it.z) < 9.5f } ?: false
 
     // Tick heist cooldowns, smoke particles & camera shake
@@ -1636,8 +2029,56 @@ class BanglaWorldRenderer(
       }
     }
 
-    // 5B. Combat: Player Weapons, Tank Cannon, Police Chase & Projectiles
+    // 10B. Active Street Race / Aerial Ring Challenge check
+    val race = activeRace
+    if (race != null && isGameplayActive && !isWasted) {
+      val cp = race.checkpoints.getOrNull(raceCheckpointIdx)
+      if (cp != null) {
+        val hitDist2D = Math3D.dist2D(playerPos.x, playerPos.z, cp.x, cp.z)
+        val hitY = abs(playerPos.y - cp.y)
+        val ok = if (race.isAerialRings) (hitDist2D < 10.5f && hitY < 9.5f) else (hitDist2D < 9.5f)
+        if (ok) {
+          if (raceCheckpointIdx + 1 < race.checkpoints.size) {
+            raceCheckpointIdx += 1
+            val nextCp = race.checkpoints[raceCheckpointIdx]
+            gpsWaypointX = nextCp.x
+            gpsWaypointZ = nextCp.z
+            pendingRaceCheckpoint = true
+          } else {
+            pendingRaceCompletedId = race.id
+            activeRace = null
+            raceCheckpointIdx = 0
+            gpsWaypointX = null
+            gpsWaypointZ = null
+          }
+        }
+      }
+    }
+
+    // 10C. Active Ride-Share Mode check
+    if (rideShareActive && isGameplayActive && !isWasted) {
+      if (!rideSharePickedUp) {
+        val drivingPassengerVeh = vIdx != null && !worldVehicles[vIdx].type.isAircraft && !worldVehicles[vIdx].type.isWatercraft && !worldVehicles[vIdx].type.isTank
+        if (drivingPassengerVeh && Math3D.dist2D(playerPos.x, playerPos.z, rideSharePickupX, rideSharePickupZ) < 8.5f) {
+          rideSharePickedUp = true
+          pendingRideSharePickedUp = true
+        }
+      } else {
+        if (Math3D.dist2D(playerPos.x, playerPos.z, rideShareDropX, rideShareDropZ) < 9.5f) {
+          pendingRideShareCompletedFare = rideShareFare
+          rideShareActive = false
+          rideSharePickedUp = false
+          rideShareTargetLabel = null
+        }
+      }
+    }
+
+    // 5B. Combat: Player Weapons, Tank Cannon, Police Chase, Gang Camps & Projectiles
     updateCombatAndPolice(dt, isGameplayActive, vIdx)
+
+    if (pendingShotLight || pendingShotHeavy || pendingExplosion) {
+      scarePedestriansNear(playerPos.x, playerPos.z, 24f, 5.2f)
+    }
 
     val nowMs = System.currentTimeMillis()
     val emitBlocked =
@@ -1664,6 +2105,10 @@ class BanglaWorldRenderer(
     val policeNearby = policeUnits.any {
       Math3D.dist2D(it.pos.x, it.pos.z, playerPos.x, playerPos.z) < 55f
     }
+
+    val activeBoss = gangAgents
+      .filter { it.isBoss && it.hp > 0f && Math3D.dist2D(it.pos.x, it.pos.z, playerPos.x, playerPos.z) < 48f }
+      .minByOrNull { Math3D.dist2D(it.pos.x, it.pos.z, playerPos.x, playerPos.z) }
 
     val activeVehicle = currentVehicleIdx?.let { worldVehicles[it] }
     val curWeapon = equippedWeapon
@@ -1727,6 +2172,19 @@ class BanglaWorldRenderer(
       zoneNotDownloadedEvent = emitNotDownloaded,
       waypointReachedEvent = waypointReached,
       trafficHitEvent = emitTrafficHit,
+      ridingMetroLineName = if (ridingMetro) metroTrains[ridingMetroLineIdx].lineLabelBn else null,
+      activeBossName = activeBoss?.bossNameBn,
+      activeBossHp = activeBoss?.hp ?: 0f,
+      activeBossMaxHp = activeBoss?.maxHp ?: 0f,
+      clearedCampEventId = pendingClearedCampEvent?.id,
+      clearedCampRewardTaka = pendingClearedCampEvent?.rewardTaka ?: 0,
+      clearedCampRewardGems = pendingClearedCampEvent?.rewardGems ?: 0,
+      raceCheckpointReachedEvent = pendingRaceCheckpoint,
+      raceCompletedId = pendingRaceCompletedId,
+      stuntJumpName = pendingStuntJumpName,
+      rideSharePickedUpEvent = pendingRideSharePickedUp,
+      rideShareCompletedFare = pendingRideShareCompletedFare,
+      rideShareTargetLabel = if (rideShareActive) rideShareTargetLabel else null,
     )
   }
 
@@ -1920,12 +2378,13 @@ class BanglaWorldRenderer(
             }
             val pellets = w.spreadCount
             val horizLen = sqrt(aim.dirX * aim.dirX + aim.dirZ * aim.dirZ).coerceAtLeast(0.01f)
+            val isGren = w == WeaponType.GRENADE
             for (i in 0 until pellets) {
               val spreadOffset = if (pellets == 1) 0f else ((i - (pellets - 1) * 0.5f) * 0.085f)
               val ang = aimYaw + spreadOffset
               val dx = sin(ang) * horizLen
               val dz = cos(ang) * horizLen
-              val dy = aim.dirY
+              val dy = if (isGren) (aim.dirY + 0.38f) else aim.dirY
               val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
               val ndx = dx / len
               val ndy = dy / len
@@ -1940,7 +2399,9 @@ class BanglaWorldRenderer(
                   damage = w.damage,
                   fromPlayer = true,
                   explosiveRadius = w.explosiveRadius,
-                  lifeSec = (w.range / w.projectileSpeed).coerceIn(0.45f, 2.2f),
+                  lifeSec = if (isGren) 2.2f else (w.range / w.projectileSpeed).coerceIn(0.45f, 2.2f),
+                  gravity = if (isGren) 0.85f else 0f,
+                  isGrenade = isGren,
                 ),
               )
             }
@@ -2058,10 +2519,73 @@ class BanglaWorldRenderer(
       }
     }
 
-    // 3. Advance & Resolve Projectiles
+    // 2B. Update Gang Camp Guards & Bosses
+    val gangIter = gangAgents.listIterator()
+    while (gangIter.hasNext()) {
+      val g = gangIter.next()
+      if (g.hp <= 0f) {
+        gangIter.remove()
+        continue
+      }
+      val dx = playerPos.x - g.pos.x
+      val dz = playerPos.z - g.pos.z
+      val dist = sqrt(dx * dx + dz * dz).coerceAtLeast(0.01f)
+      if (dist < 42f) {
+        val dirX = dx / dist
+        val dirZ = dz / dist
+        val targetYaw = kotlin.math.atan2(dirX, dirZ)
+        g.yawRad = Math3D.lerpAngle(g.yawRad, targetYaw, dt * 7f)
+        val stopD = if (g.isBoss) 9.5f else 12f
+        if (dist > stopD) {
+          val spd = if (g.isBoss) 5.6f else 6.4f
+          val nx = (g.pos.x + dirX * spd * dt).coerceIn(WORLD_MIN_X, WORLD_MAX_X)
+          val nz = (g.pos.z + dirZ * spd * dt).coerceIn(WORLD_MIN_Z, WORLD_MAX_Z)
+          if (!DhakaWorldBuilder.isWaterAt(nx, nz)) {
+            g.pos.x = nx
+            g.pos.z = nz
+            pushOutWorld(g.pos, 0.6f)
+            g.pos.y = DhakaWorldBuilder.getTerrainHeight(g.pos.x, g.pos.z)
+            g.walkCycle += dt * spd * 1.4f
+          }
+        }
+        if (drivingTank && dist < 4.2f) {
+          g.hp = 0f
+          pendingLootTaka += if (g.isBoss) 450 else 130
+          onGangAgentDefeated(g.campId)
+          gangIter.remove()
+          continue
+        }
+        g.fireCooldown -= dt
+        if (g.fireCooldown <= 0f && dist <= 32f && abs(playerPos.y - g.pos.y) < 10f) {
+          g.fireCooldown = if (g.isBoss) 0.95f else 1.45f
+          val fireAng = targetYaw + (Random.nextFloat() - 0.5f) * 0.14f
+          val fx = sin(fireAng)
+          val fz = cos(fireAng)
+          val dy = ((playerPos.y + 1.0f) - (g.pos.y + 1.25f)) / dist
+          projectiles.add(
+            Projectile(
+              pos = Vec3(g.pos.x + fx * 1.2f, g.pos.y + 1.25f, g.pos.z + fz * 1.2f),
+              dirX = fx,
+              dirY = dy.coerceIn(-0.4f, 0.4f),
+              dirZ = fz,
+              speed = 48f,
+              damage = if (g.isBoss) 14 else 8,
+              fromPlayer = false,
+              explosiveRadius = 0f,
+              lifeSec = 1.15f,
+            ),
+          )
+        }
+      }
+    }
+
+    // 3. Advance & Resolve Projectiles (including parabolic Hand Grenades)
     val projIter = projectiles.iterator()
     while (projIter.hasNext()) {
       val p = projIter.next()
+      if (p.gravity > 0f) {
+        p.dirY -= p.gravity * dt
+      }
       p.pos.x += p.dirX * p.speed * dt
       p.pos.y += p.dirY * p.speed * dt
       p.pos.z += p.dirZ * p.speed * dt
@@ -2094,6 +2618,27 @@ class BanglaWorldRenderer(
               grantAmmoDrop()
             }
             break
+          }
+        }
+        // Check hit on Gang Guards & Bosses
+        if (!hitSomething) {
+          val gIter = gangAgents.listIterator()
+          while (gIter.hasNext()) {
+            val g = gIter.next()
+            val hitR = if (g.isBoss) 1.35f else 1.1f
+            if (Math3D.dist2D(p.pos.x, p.pos.z, g.pos.x, g.pos.z) <= hitR && abs(p.pos.y - (g.pos.y + 1.1f)) < 2.2f) {
+              g.hp -= p.damage.toFloat()
+              hitSomething = true
+              pendingHitConfirmed = true
+              if (g.hp <= 0f) {
+                pendingLootTaka += if (g.isBoss) 450 else 130
+                grantAmmoDrop()
+                val campId = g.campId
+                gIter.remove()
+                onGangAgentDefeated(campId)
+              }
+              break
+            }
           }
         }
         // Check hit on NPC Pedestrians
@@ -2162,6 +2707,13 @@ class BanglaWorldRenderer(
     }
   }
 
+  private fun onGangAgentDefeated(campId: String) {
+    if (gangAgents.none { it.campId == campId && it.hp > 0f }) {
+      clearedGangCampIds.add(campId)
+      pendingClearedCampEvent = BanglaWorldCatalog.gangCamps.firstOrNull { it.id == campId }
+    }
+  }
+
   private data class TargetAimResolution(
     val dirX: Float,
     val dirY: Float,
@@ -2218,6 +2770,23 @@ class BanglaWorldRenderer(
           }
           val score = (1f - dot) * 42f + dist * 0.55f
           candidates.add(AimCandidate(u.pos.x, u.pos.y + 1.05f, u.pos.z, score, label))
+        }
+      }
+    }
+
+    for (g in gangAgents) {
+      if (g.hp <= 0f) continue
+      val dx = g.pos.x - originX
+      val dz = g.pos.z - originZ
+      val dist = sqrt(dx * dx + dz * dz)
+      if (dist in 0.8f..maxRange) {
+        val nx = dx / dist
+        val nz = dz / dist
+        val dot = nx * camFwdX + nz * camFwdZ
+        if (dot >= minConeDot) {
+          val label = if (g.isBoss) g.bossNameBn else "গ্যাং সদস্য"
+          val score = (1f - dot) * 40f + dist * 0.52f
+          candidates.add(AimCandidate(g.pos.x, g.pos.y + 1.05f, g.pos.z, score, label))
         }
       }
     }
@@ -2359,6 +2928,21 @@ class BanglaWorldRenderer(
             pendingPoliceDowned += 1
             pendingLootTaka += if (u.isTank) 420 else if (u.isCar) 180 else 90
             grantAmmoDrop()
+          }
+        }
+      }
+      val gangIter = gangAgents.listIterator()
+      while (gangIter.hasNext()) {
+        val g = gangIter.next()
+        if (Math3D.dist2D(x, z, g.pos.x, g.pos.z) <= radius) {
+          g.hp -= baseDamage.toFloat()
+          anyHit = true
+          if (g.hp <= 0f) {
+            pendingLootTaka += if (g.isBoss) 450 else 130
+            grantAmmoDrop()
+            val campId = g.campId
+            gangIter.remove()
+            onGangAgentDefeated(campId)
           }
         }
       }
@@ -2582,16 +3166,25 @@ class BanglaWorldRenderer(
       GLES20.glUseProgram(shader.programId)
     }
 
-    // Draw Moving MRT-6 Metro Train
-    drawAt(
-      metroTrainMesh,
-      METRO_TRACK_X,
-      METRO_DECK_Y + 0.5f,
-      metroZ,
-      if (metroDir > 0) 0f else PI.toFloat(),
-      emissive = if (isNight) 0.35f else 0f,
-      surfaceMode = 3f,
-    )
+    // Draw All 3 Moving Dhaka Mega Metro Trains (MRT-6, MRT-1, MRT-5)
+    for (train in metroTrains) {
+      val tx = if (train.alongZ) train.fixedCoord else train.pos
+      val tz = if (train.alongZ) train.pos else train.fixedCoord
+      val tYaw = if (train.alongZ) {
+        if (train.dir > 0) 0f else PI.toFloat()
+      } else {
+        if (train.dir > 0) PI.toFloat() * 0.5f else -PI.toFloat() * 0.5f
+      }
+      drawAt(
+        metroTrainMesh,
+        tx,
+        train.deckY + 0.5f,
+        tz,
+        tYaw,
+        emissive = if (isNight) 0.35f else 0f,
+        surfaceMode = 3f,
+      )
+    }
 
     // Draw Parked/Driven Vehicles
     for (v in worldVehicles) {
@@ -2647,14 +3240,30 @@ class BanglaWorldRenderer(
       }
     }
 
-    // Draw Player (3D GLB Hero Character OR Fallback Procedural Outfit, on foot OR seated on Bicycle / Rickshaw)
+    // Draw Gang Camp Guards & Bosses
+    for (g in gangAgents) {
+      if (g.hp <= 0f) continue
+      if (Math3D.dist2D(playerPos.x, playerPos.z, g.pos.x, g.pos.z) > npcRange) continue
+      val shirt = if (g.isBoss) 0xFFD97706 else 0xFF991B1B
+      val pants = if (g.isBoss) 0xFF1E293B else 0xFF111827
+      drawCharacter(g.pos.x, g.pos.y, g.pos.z, g.yawRad, g.walkCycle, shirt, pants, hasHelmet = g.isBoss, seatedMode = null)
+      val gx = g.pos.x + cos(g.yawRad) * 0.36f + sin(g.yawRad) * 0.25f
+      val gz = g.pos.z - sin(g.yawRad) * 0.36f + cos(g.yawRad) * 0.25f
+      drawAt(weaponMesh, gx, g.pos.y + 1.15f, gz, g.yawRad, emissive = 0f, surfaceMode = 3f)
+    }
+
+    // Draw Player (3D GLB Hero Character OR Fallback Procedural Outfit, on foot OR seated on Bike/Rickshaw/Motorbike)
     val currVeh = currentVehicleIdx?.let { worldVehicles[it].type }
-    if (!ridingMetro && (currVeh == null || currVeh == VehicleType.BICYCLE || currVeh == VehicleType.RICKSHAW)) {
+    if (!ridingMetro && (currVeh == null || currVeh == VehicleType.BICYCLE || currVeh == VehicleType.RICKSHAW || currVeh == VehicleType.MOTORBIKE)) {
       var px = playerPos.x
       var py = playerPos.y
       var pz = playerPos.z
       val activeGlb = if (useGlbCharacter) glbModel else null
-      if (currVeh == VehicleType.BICYCLE) {
+      if (currVeh == VehicleType.MOTORBIKE) {
+        px += sin(playerYaw) * (-0.18f)
+        pz += cos(playerYaw) * (-0.18f)
+        py += if (activeGlb != null) 0.44f else 0.56f
+      } else if (currVeh == VehicleType.BICYCLE) {
         px += sin(playerYaw) * (-0.34f)
         pz += cos(playerYaw) * (-0.34f)
         py += if (activeGlb != null) 0.36f else 0.50f
@@ -2728,16 +3337,20 @@ class BanglaWorldRenderer(
       }
     }
 
-    // Draw Active Bullets / Rockets & Fireball Explosions
+    // Draw Active Bullets / Grenades / Rockets & Fireball Explosions
     for (p in projectiles) {
-      val bTint = when {
-        p.explosiveRadius > 0f -> floatArrayOf(1.0f, 0.55f, 0.1f)
-        p.fromPlayer -> floatArrayOf(1.0f, 0.92f, 0.35f)
-        else -> floatArrayOf(1.0f, 0.20f, 0.20f)
+      if (p.isGrenade) {
+        drawScaledAt(grenadeMesh, p.pos.x, p.pos.y, p.pos.z, shaderTimeSec * 8f, 1.3f, emissive = 0.25f, tint = floatArrayOf(1f, 1f, 1f))
+      } else {
+        val bTint = when {
+          p.explosiveRadius > 0f -> floatArrayOf(1.0f, 0.55f, 0.1f)
+          p.fromPlayer -> floatArrayOf(1.0f, 0.92f, 0.35f)
+          else -> floatArrayOf(1.0f, 0.20f, 0.20f)
+        }
+        val bScale = if (p.explosiveRadius > 0f) 2.2f else 1.0f
+        val bYaw = kotlin.math.atan2(p.dirX, p.dirZ)
+        drawScaledAt(bulletMesh, p.pos.x, p.pos.y, p.pos.z, bYaw, bScale, emissive = 0.95f, tint = bTint)
       }
-      val bScale = if (p.explosiveRadius > 0f) 2.2f else 1.0f
-      val bYaw = kotlin.math.atan2(p.dirX, p.dirZ)
-      drawScaledAt(bulletMesh, p.pos.x, p.pos.y, p.pos.z, bYaw, bScale, emissive = 0.95f, tint = bTint)
     }
     for (ex in explosions) {
       val tNorm = (ex.ageSec / 0.65f).coerceIn(0f, 1f)
@@ -2769,6 +3382,29 @@ class BanglaWorldRenderer(
       val by = DhakaWorldBuilder.getTerrainHeight(bx, bz) + 0.2f + sin(rotorAngle * 0.2f) * 0.35f
       val tint = if (!missionPickedUp) floatArrayOf(0.1f, 0.95f, 0.45f) else floatArrayOf(1f, 0.25f, 0.25f)
       drawAt(beaconMesh, bx, by, bz, rotorAngle * 0.15f, emissive = 0.8f, tint = tint, surfaceMode = 2f)
+    }
+
+    // Draw Active Race Checkpoints or Aerial Golden Rings
+    activeRace?.let { race ->
+      race.checkpoints.getOrNull(raceCheckpointIdx)?.let { cp ->
+        if (race.isAerialRings) {
+          val nextCp = race.checkpoints.getOrNull(raceCheckpointIdx + 1)
+          val ringYaw = if (nextCp != null) kotlin.math.atan2(nextCp.x - cp.x, nextCp.z - cp.z) else 0f
+          drawAt(aerialRingMesh, cp.x, cp.y, cp.z, ringYaw, emissive = 0.92f, surfaceMode = 2f)
+        } else {
+          val cy = DhakaWorldBuilder.getTerrainHeight(cp.x, cp.z) + 0.3f + sin(rotorAngle * 0.25f) * 0.3f
+          drawScaledAt(beaconMesh, cp.x, cy, cp.z, rotorAngle * 0.3f, 1.35f, emissive = 0.95f, tint = floatArrayOf(1.0f, 0.78f, 0.12f))
+        }
+      }
+    }
+
+    // Draw Ride-Share Pickup/Drop Beacon
+    if (rideShareActive) {
+      val rx = if (!rideSharePickedUp) rideSharePickupX else rideShareDropX
+      val rz = if (!rideSharePickedUp) rideSharePickupZ else rideShareDropZ
+      val ry = DhakaWorldBuilder.getTerrainHeight(rx, rz) + 0.25f + sin(rotorAngle * 0.2f) * 0.3f
+      val rTint = if (!rideSharePickedUp) floatArrayOf(0.15f, 0.95f, 0.55f) else floatArrayOf(0.95f, 0.35f, 0.85f)
+      drawAt(beaconMesh, rx, ry, rz, rotorAngle * 0.2f, emissive = 0.85f, tint = rTint, surfaceMode = 2f)
     }
 
     // Draw Custom GPS Waypoint Cyan Beacon
@@ -2847,10 +3483,10 @@ class BanglaWorldRenderer(
     val shirtRgb = Math3D.colorToRgb(shirtHex)
     val pantsRgb = Math3D.colorToRgb(pantsHex)
 
-    if (seatedMode == VehicleType.BICYCLE || seatedMode == VehicleType.RICKSHAW) {
-      val torsoPitch = 14f
-      val armPitch = -54f
-      val pedalSwing = sin(cycle) * 24f
+    if (seatedMode == VehicleType.BICYCLE || seatedMode == VehicleType.RICKSHAW || seatedMode == VehicleType.MOTORBIKE) {
+      val torsoPitch = if (seatedMode == VehicleType.MOTORBIKE) 22f else 14f
+      val armPitch = if (seatedMode == VehicleType.MOTORBIKE) -58f else -54f
+      val pedalSwing = if (seatedMode == VehicleType.MOTORBIKE) 0f else sin(cycle) * 24f
       val legBasePitch = -52f
 
       val headFwd = 0.12f

@@ -95,6 +95,19 @@ class GlbCharacterModel private constructor(
 
     // 2. Apply procedural humanoid animation on top of bind pose (fixing T-pose!)
     when {
+      seatedMode == VehicleType.MOTORBIKE -> {
+        translateNodeY("Hips", -0.16f)
+        rotateBoneWorld("Spine", rxDeg = 22f, ryDeg = 0f, rzDeg = 0f)
+        rotateBoneWorld("Head", rxDeg = -14f, ryDeg = 0f, rzDeg = 0f)
+        rotateBoneWorld("LeftArm", rxDeg = -58f, ryDeg = 0f, rzDeg = -66f)
+        rotateBoneWorld("RightArm", rxDeg = -58f, ryDeg = 0f, rzDeg = 66f)
+        rotateBoneWorld("LeftForeArm", rxDeg = 0f, ryDeg = -28f, rzDeg = 0f)
+        rotateBoneWorld("RightForeArm", rxDeg = 0f, ryDeg = 28f, rzDeg = 0f)
+        rotateBoneWorld("LeftUpLeg", rxDeg = -52f, ryDeg = 0f, rzDeg = 10f)
+        rotateBoneWorld("LeftLeg", rxDeg = 82f, ryDeg = 0f, rzDeg = 0f)
+        rotateBoneWorld("RightUpLeg", rxDeg = -52f, ryDeg = 0f, rzDeg = -10f)
+        rotateBoneWorld("RightLeg", rxDeg = 82f, ryDeg = 0f, rzDeg = 0f)
+      }
       seatedMode == VehicleType.BICYCLE || seatedMode == VehicleType.RICKSHAW -> {
         val pedal = sin(walkCycle) * 20f
         translateNodeY("Hips", -0.14f)
@@ -140,6 +153,7 @@ class GlbCharacterModel private constructor(
         val holdingGun = equippedWeapon != WeaponType.FIST
         val twoHanded = equippedWeapon == WeaponType.ASSAULT_RIFLE ||
           equippedWeapon == WeaponType.SHOTGUN ||
+          equippedWeapon == WeaponType.SNIPER ||
           equippedWeapon == WeaponType.RPG
 
         if (punchAnimTimer > 0f) {

@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
@@ -64,19 +66,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.game.GameUiState
 import com.example.game.GameViewModel
 import com.example.game.HudModal
+import com.example.game.RadioStation
 import com.example.game.VehicleType
 import com.example.game.WeaponType
 import com.example.game.WeatherMode
 import com.example.ui.ArmoryModal
 import com.example.ui.BangladeshMinimap
+import com.example.ui.BossHealthBanner
 import com.example.ui.CinematicIntroOverlay
 import com.example.ui.GameActionCluster
 import com.example.ui.GameLobbyOverlay
 import com.example.ui.GarageAndOutfitModal
 import com.example.ui.MapAndZonesModal
 import com.example.ui.MissionsModal
+import com.example.ui.PhoneModal
+import com.example.ui.RaceAndRideShareBanner
 import com.example.ui.RewardsAndProfileModal
 import com.example.ui.SettingsAndUpdaterModal
+import com.example.ui.SniperScopeOverlay
 import com.example.ui.TargetCrosshairOverlay
 import com.example.ui.VehicleSteerPad
 import com.example.ui.VirtualJoystick
@@ -214,19 +221,40 @@ fun BanglaWorldScreen(
         },
     )
 
-    // 1B. Center Screen GTA/Free-Fire Crosshair & Target Lock Reticle (non-blocking)
-    val showCrosshair = !state.showIntroOverlay &&
+    // 1B. Center Screen Sniper Scope OR GTA/Free-Fire Crosshair & Target Lock Reticle (non-blocking)
+    val inActiveGameplay = !state.showIntroOverlay &&
       !state.showWelcomeOverlay &&
       !state.isWasted &&
-      state.activeModal == HudModal.NONE &&
+      state.activeModal == HudModal.NONE
+    val showSniperScope = inActiveGameplay &&
+      state.currentVehicle == null &&
+      !state.ridingMetro &&
+      state.equippedWeapon == WeaponType.SNIPER &&
+      state.isAiming
+    val showCrosshair = inActiveGameplay &&
+      !showSniperScope &&
       (state.currentVehicle?.isTank == true ||
         (state.currentVehicle == null && !state.ridingMetro &&
           (state.equippedWeapon != WeaponType.FIST || state.isAiming)))
 
-    if (showCrosshair) {
+    if (showSniperScope) {
+      SniperScopeOverlay()
+    } else if (showCrosshair) {
       TargetCrosshairOverlay(
         state = state,
         modifier = Modifier.align(Alignment.Center),
+      )
+    }
+
+    if (inActiveGameplay && state.activeBossName != null && state.activeBossHp > 0f) {
+      BossHealthBanner(
+        bossName = state.activeBossName,
+        hp = state.activeBossHp,
+        maxHp = state.activeBossMaxHp,
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .windowInsetsPadding(WindowInsets.safeDrawing)
+          .padding(top = 8.dp),
       )
     }
 
@@ -429,6 +457,13 @@ fun BanglaWorldScreen(
           Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               HudPillButton(
+                icon = Icons.Default.Phone,
+                label = "ফোন",
+                tint = Color(0xFF34D399),
+                testTag = "open_phone_button",
+                onClick = { viewModel.openModal(HudModal.PHONE) },
+              )
+              HudPillButton(
                 icon = Icons.Default.Flag,
                 label = "মিশন",
                 tint = BanglaGold,
@@ -452,13 +487,6 @@ fun BanglaWorldScreen(
                   viewModel.openModal(HudModal.GARAGE)
                 },
               )
-              HudPillButton(
-                icon = Icons.Default.EmojiEvents,
-                label = if (state.dailyClaimAvailable) "রিওয়ার্ড!" else "রিওয়ার্ড",
-                tint = if (state.dailyClaimAvailable) BanglaCrimson else BanglaGold,
-                testTag = "open_rewards_button",
-                onClick = { viewModel.openModal(HudModal.REWARDS_PROFILE) },
-              )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               HudPillButton(
@@ -472,11 +500,11 @@ fun BanglaWorldScreen(
                 },
               )
               HudPillButton(
-                icon = if (state.weather == WeatherMode.RAIN) Icons.Default.WaterDrop else Icons.Default.WbSunny,
-                label = if (state.weather == WeatherMode.RAIN) "বৃষ্টি" else "আবহাওয়া",
-                tint = Color(0xFF38BDF8),
-                testTag = "quick_weather_button",
-                onClick = { viewModel.toggleWeather() },
+                icon = Icons.Default.EmojiEvents,
+                label = if (state.dailyClaimAvailable) "রিওয়ার্ড!" else "রিওয়ার্ড",
+                tint = if (state.dailyClaimAvailable) BanglaCrimson else BanglaGold,
+                testTag = "open_rewards_button",
+                onClick = { viewModel.openModal(HudModal.REWARDS_PROFILE) },
               )
               HudPillButton(
                 icon = Icons.Default.Settings,
@@ -491,6 +519,22 @@ fun BanglaWorldScreen(
                 tint = BanglaGold,
                 testTag = "open_lobby_button",
                 onClick = { viewModel.returnToLobby() },
+              )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              HudPillButton(
+                icon = Icons.Default.MusicNote,
+                label = if (state.radioStation == RadioStation.OFF) "রেডিও" else state.radioStation.freqLabel,
+                tint = BanglaGold,
+                testTag = "cycle_radio_button",
+                onClick = { viewModel.cycleRadioStation() },
+              )
+              HudPillButton(
+                icon = if (state.weather == WeatherMode.RAIN) Icons.Default.WaterDrop else Icons.Default.WbSunny,
+                label = if (state.weather == WeatherMode.RAIN) "বৃষ্টি" else "আবহাওয়া",
+                tint = Color(0xFF38BDF8),
+                testTag = "quick_weather_button",
+                onClick = { viewModel.toggleWeather() },
               )
             }
 
@@ -516,6 +560,13 @@ fun BanglaWorldScreen(
                 }
               }
             }
+
+            // Active Street/Aerial Race or Ride-Share HUD Card
+            RaceAndRideShareBanner(
+              state = state,
+              onCancelRace = { viewModel.cancelRace() },
+              onCancelRideShare = { viewModel.cancelRideShare() },
+            )
           }
         }
 
@@ -620,6 +671,8 @@ fun BanglaWorldScreen(
         state = state,
         onStartMission = { viewModel.startMission(it) },
         onCancelMission = { viewModel.cancelMission() },
+        onStartRace = { viewModel.startRace(it) },
+        onCancelRace = { viewModel.cancelRace() },
         onClose = { viewModel.openModal(HudModal.NONE) },
       )
       HudModal.GARAGE -> GarageAndOutfitModal(
@@ -675,6 +728,20 @@ fun BanglaWorldScreen(
         onCheckUpdate = { viewModel.checkForGithubUpdate() },
         onDownloadUpdate = { viewModel.openUpdateDownload() },
         onOpenReleasePage = { viewModel.openReleasePage() },
+        onClose = { viewModel.openModal(HudModal.NONE) },
+      )
+      HudModal.PHONE -> PhoneModal(
+        state = state,
+        onCallContact = { viewModel.callPhoneContact(it) },
+        onDismissCall = { viewModel.dismissCallDialogue() },
+        onAcceptCallMission = { viewModel.acceptMissionFromCall(it) },
+        onStartRideShare = { viewModel.startRideShare() },
+        onCancelRideShare = { viewModel.cancelRideShare() },
+        onSelectRadio = { viewModel.setRadioStation(it) },
+        onTrackGangCamp = { camp ->
+          viewModel.setGpsWaypoint(camp.x, camp.z, camp.nameBn)
+          viewModel.openModal(HudModal.NONE)
+        },
         onClose = { viewModel.openModal(HudModal.NONE) },
       )
       HudModal.NONE -> Unit

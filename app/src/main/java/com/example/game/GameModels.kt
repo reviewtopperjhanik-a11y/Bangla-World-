@@ -31,6 +31,7 @@ enum class VehicleType(
 ) {
   BICYCLE("সাইকেল", "সরু গলি ও ডেলিভারির জন্য সেরা", 21f, 0, 0, false, boardingRadius = 5.5f, collisionRadius = 0.75f, defaultUnlocked = true),
   RICKSHAW("রিকশা", "টুং-টাং বেল ও যাত্রী বহনের জন্য", 18f, 0, 0, false, boardingRadius = 5.8f, collisionRadius = 1.05f, defaultUnlocked = true),
+  MOTORBIKE("স্পোর্টস বাইক (R15)", "হাই-স্পিড ও হুইলি স্টান্টের জন্য সেরা", 60f, 1200, 0, true, boardingRadius = 5.6f, collisionRadius = 0.85f),
   CNG("সিএনজি অটো", "সবুজ রঙের দ্রুতগতির ঢাকা অটো", 35f, 600, 0, true, boardingRadius = 6.0f, collisionRadius = 1.25f),
   CAR("প্রাইভেট কার", "মসৃণ ও দ্রুত হাইওয়ে ড্রাইভিং", 48f, 1500, 0, true, boardingRadius = 6.2f, collisionRadius = 1.65f),
   BUS("সিটি বাস", "ঢাকার লাল-সবুজ যাত্রীবাহী বাস", 34f, 2200, 0, true, boardingRadius = 8.5f, collisionRadius = 2.35f),
@@ -60,6 +61,8 @@ enum class WeaponType(
   PISTOL("৯এমএম পিস্তল", "পিস্তল", "হালকা ও দ্রুতগতির হ্যান্ডগান", 45, 0.34f, 46f, 700, 68f, magSize = 12, reserveMax = 84, reloadSec = 1.15f),
   SHOTGUN("শটগান", "শটগান", "কাছ থেকে ৫টি বুলেটের ভয়ংকর ফায়ার", 30, 0.72f, 30f, 1600, 60f, spreadCount = 5, magSize = 6, reserveMax = 36, reloadSec = 1.55f),
   ASSAULT_RIFLE("AK রাইফেল", "রাইফেল", "অটোমেটিক দ্রুতগতির গুলি বর্ষণ", 34, 0.14f, 64f, 3000, 84f, magSize = 30, reserveMax = 150, reloadSec = 1.45f),
+  SNIPER("স্নাইপার রাইফেল", "স্নাইপার", "জুম স্কোপ ও দূরপাল্লার ভয়ংকর ড্যামেজ", 145, 1.05f, 118f, 4400, 128f, magSize = 5, reserveMax = 30, reloadSec = 1.65f),
+  GRENADE("হ্যান্ড গ্রেনেড", "গ্রেনেড", "বিস্ফোরক ছোড়ার বোমা — গাড়ি ও গ্যাং উড়িয়ে দেয়", 170, 1.0f, 42f, 2400, 24f, explosiveRadius = 8.4f, magSize = 3, reserveMax = 15, reloadSec = 1.15f),
   RPG("রকেট লঞ্চার", "রকেট", "পুলিশের গাড়ি ও ট্যাংক বিস্ফোরণে সেরা", 140, 1.35f, 76f, 5800, 48f, explosiveRadius = 7.5f, magSize = 2, reserveMax = 10, reloadSec = 1.85f),
 }
 
@@ -192,6 +195,62 @@ enum class WeatherMode(val labelBn: String) {
   RAIN("বর্ষার বৃষ্টি"),
 }
 
+enum class RadioStation(val titleBn: String, val freqLabel: String) {
+  OFF("রেডিও বন্ধ", "OFF"),
+  DHAKA_BEATS("ঢাকা বিটস", "98.4 FM"),
+  FOLK_FUSION("ফোক ফিউশন", "102.0 FM"),
+  ACTION_SYNTH("অ্যাকশন থিম", "106.6 FM"),
+}
+
+data class PhoneContact(
+  val id: String,
+  val nameBn: String,
+  val roleBn: String,
+  val callGreetingBn: String,
+  val storyMissionId: String,
+  val accentHex: Long,
+)
+
+data class GangCampInfo(
+  val id: String,
+  val nameBn: String,
+  val bossNameBn: String,
+  val x: Float,
+  val z: Float,
+  val guardCount: Int,
+  val rewardTaka: Int,
+  val rewardGems: Int,
+  val zone: WorldZone = WorldZone.DHAKA,
+)
+
+data class StuntRampInfo(
+  val id: String,
+  val nameBn: String,
+  val x: Float,
+  val z: Float,
+  val yawRad: Float,
+  val zone: WorldZone = WorldZone.DHAKA,
+)
+
+data class RaceCheckpoint(
+  val x: Float,
+  val y: Float,
+  val z: Float,
+)
+
+data class RaceChallengeDefinition(
+  val id: String,
+  val titleBn: String,
+  val subtitleBn: String,
+  val isAerialRings: Boolean,
+  val requiredVehicle: VehicleType?,
+  val checkpoints: List<RaceCheckpoint>,
+  val timeLimitSec: Int,
+  val rewardTaka: Int,
+  val rewardGems: Int,
+  val zone: WorldZone = WorldZone.DHAKA,
+)
+
 enum class HudModal {
   NONE,
   MISSIONS,
@@ -200,6 +259,7 @@ enum class HudModal {
   MAP_ZONES,
   REWARDS_PROFILE,
   SETTINGS_UPDATER,
+  PHONE,
 }
 
 data class UpdateCheckState(
@@ -279,6 +339,21 @@ data class GameUiState(
   val equippedOutfit: OutfitType = OutfitType.CASUAL,
   val equippedCharacter: CharacterHero = CharacterHero.HERO_1,
   val useGlbCharacter: Boolean = true,
+  val radioStation: RadioStation = RadioStation.OFF,
+  val activeCallContact: PhoneContact? = null,
+  val clearedGangCampIds: Set<String> = emptySet(),
+  val activeBossName: String? = null,
+  val activeBossHp: Float = 0f,
+  val activeBossMaxHp: Float = 0f,
+  val activeRace: RaceChallengeDefinition? = null,
+  val raceCheckpointIndex: Int = 0,
+  val raceTimeLeftSec: Int = 0,
+  val completedRaceIds: Set<String> = emptySet(),
+  val rideShareActive: Boolean = false,
+  val rideSharePickedUp: Boolean = false,
+  val rideShareFareTaka: Int = 0,
+  val rideShareTargetLabel: String? = null,
+  val stuntJumpsCompleted: Int = 0,
   val ownedProperties: Set<String> = emptySet(),
   val unlockedZones: Set<WorldZone> = setOf(WorldZone.DHAKA),
   val installedPackIds: Set<String> = setOf(BuiltInMapPackCatalog.BASE_PACK_ID),
@@ -606,10 +681,18 @@ object BanglaWorldCatalog {
   )
 
   val landmarks = listOf(
-    // Dhaka Metropolis
+    // Dhaka Metropolis + Expanded 3-Line Mega Metro Stations
     LandmarkInfo("sangsad", "জাতীয় সংসদ ভবন", WorldZone.DHAKA, 0f, -80f, 38f, 0xFFDCDAD5),
     LandmarkInfo("hatirjheel", "হাতিরঝিল লেক ও ব্রিজ", WorldZone.DHAKA, 130f, 0f, 38f, 0xFFF4B400),
+    LandmarkInfo("metro_diabari", "উত্তরা দিয়াবাড়ি মেট্রো টার্মিনাল", WorldZone.DHAKA, -46f, -254f, 22f, 0xFF008751),
+    LandmarkInfo("metro_interchange", "মেট্রো মেগা ইন্টারচেঞ্জ (MRT-6 ↔ MRT-1)", WorldZone.DHAKA, -46f, -138f, 24f, 0xFF00BCD4),
+    LandmarkInfo("metro_mirpur10", "মিরপুর-১০ মেট্রো স্টেশন", WorldZone.DHAKA, -46f, -90f, 20f, 0xFF008751),
     LandmarkInfo("metro_farmgate", "ফার্মগেট মেট্রো স্টেশন", WorldZone.DHAKA, -46f, 25f, 22f, 0xFF008751),
+    LandmarkInfo("metro_kamalapur", "কমলাপুর-মতিঝিল সাউথ মেট্রো", WorldZone.DHAKA, -46f, 186f, 22f, 0xFF008751),
+    LandmarkInfo("metro_airport", "বিমানবন্দর এক্সপ্রেস মেট্রো (MRT-1)", WorldZone.DHAKA, -218f, -138f, 22f, 0xFF0284C7),
+    LandmarkInfo("metro_gulshan", "গুলশান-২ মেট্রো ও MRT-5 জংশন", WorldZone.DHAKA, 155f, -138f, 22f, 0xFFF59E0B),
+    LandmarkInfo("metro_badda", "বাড্ডা–পূর্বাচল মেট্রো স্টেশন", WorldZone.DHAKA, 258f, -138f, 22f, 0xFF0284C7),
+    LandmarkInfo("metro_motijheel_east", "মতিঝিল–যাত্রাবাড়ী স্কাই মেট্রো (MRT-5)", WorldZone.DHAKA, 228f, 146f, 22f, 0xFFF59E0B),
     LandmarkInfo("shaheed_minar", "কেন্দ্রীয় শহীদ মিনার", WorldZone.DHAKA, 65f, 58f, 24f, 0xFFD92B3A),
     LandmarkInfo("dhaka_medical", "ঢাকা মেডিকেল কলেজ হাসপাতাল", WorldZone.DHAKA, -24f, 108f, 24f, 0xFFEF4444),
     LandmarkInfo("curzon_hall", "কার্জন হল (ঢাবি)", WorldZone.DHAKA, 125f, 118f, 30f, 0xFF8E2E2B),
@@ -867,6 +950,210 @@ object BanglaWorldCatalog {
       rewardGems = 12,
       timeLimitSec = 185,
       zone = WorldZone.COXS_BAZAR,
+    ),
+    // Story Call Missions (Triggered via Smartphone Contacts)
+    MissionDefinition(
+      id = "m_story_mama_vip",
+      titleBn = "মামার কল: পুরান ঢাকা VIP উদ্ধার",
+      descriptionBn = "মামার এক ঘনিষ্ঠ ব্যবসায়ীকে চকবাজার গ্যাং আটকেছে—তাঁকে উদ্ধার করে সংসদ প্লাজায় আনুন!",
+      requiredVehicle = null,
+      pickupX = -108f, pickupZ = 152f,
+      dropX = 0f, dropZ = -20f,
+      rewardTaka = 2100,
+      rewardCoins = 110,
+      rewardGems = 8,
+      timeLimitSec = 140,
+      startsWantedStars = 1,
+    ),
+    MissionDefinition(
+      id = "m_story_tanvir_nitro",
+      titleBn = "তানভীরের কল: এয়ারপোর্ট নাইট্রো রান",
+      descriptionBn = "তানভীরের চ্যালেঞ্জ: শাপলা চত্বর থেকে স্পিডে পার্সেল নিয়ে শাহজালাল বিমানবন্দরে পৌঁছান!",
+      requiredVehicle = null,
+      pickupX = 178f, pickupZ = 60f,
+      dropX = -195f, dropZ = -215f,
+      rewardTaka = 1850,
+      rewardCoins = 95,
+      rewardGems = 7,
+      timeLimitSec = 115,
+    ),
+    MissionDefinition(
+      id = "m_story_riya_metro",
+      titleBn = "রিয়ার কল: দিয়াবাড়ি–কমলাপুর মেট্রো কুরিয়ার",
+      descriptionBn = "দিয়াবাড়ি মেট্রো টার্মিনাল থেকে জরুরি মেডিকেল বক্স নিয়ে কমলাপুর–ঢাকা মেডিকেলে পৌঁছে দিন।",
+      requiredVehicle = null,
+      pickupX = -36f, pickupZ = -254f,
+      dropX = -24f, dropZ = 108f,
+      rewardTaka = 1650,
+      rewardCoins = 85,
+      rewardGems = 6,
+      timeLimitSec = 130,
+    ),
+    MissionDefinition(
+      id = "m_story_sakib_raid",
+      titleBn = "ক্যাপ্টেন সাকিব: বাড্ডা ডক রেইড",
+      descriptionBn = "বাড্ডা ডকইয়ার্ড আস্তানা থেকে গোপন ফাইল উদ্ধার করে ক্যান্টনমেন্ট বেসে পৌঁছে দিন!",
+      requiredVehicle = null,
+      pickupX = 254f, pickupZ = 42f,
+      dropX = -162f, dropZ = -162f,
+      rewardTaka = 2500,
+      rewardCoins = 130,
+      rewardGems = 10,
+      timeLimitSec = 150,
+      startsWantedStars = 2,
+    ),
+  )
+
+  val phoneContacts = listOf(
+    PhoneContact(
+      id = "contact_mama",
+      nameBn = "রফিক মামা (পুরান ঢাকা)",
+      roleBn = "স্টোরি কন্ট্রাক্ট ও গ্যাং বস ইন্টেল",
+      callGreetingBn = "হ্যালো ভাগিনা! চকবাজারের দিকে ঝামেলা হচ্ছে—গাড়ি বা অস্ত্র নিয়ে এখনই বের হও, মোটা টাকা পাবি!",
+      storyMissionId = "m_story_mama_vip",
+      accentHex = 0xFFD92B3A,
+    ),
+    PhoneContact(
+      id = "contact_tanvir",
+      nameBn = "তানভীর (নাইট রেসার)",
+      roleBn = "হাইওয়ে ডেলিভারি ও স্ট্রিট রেস",
+      callGreetingBn = "দোস্ত! মতিঝিল থেকে এয়ারপোর্ট পর্যন্ত একটা জরুরি নাইট্রো রান আছে, বাইক বা গাড়ি নিয়ে উড়িয়ে দাও!",
+      storyMissionId = "m_story_tanvir_nitro",
+      accentHex = 0xFFF4B400,
+    ),
+    PhoneContact(
+      id = "contact_riya",
+      nameBn = "রিয়া (মেট্রো ও রাইড কো-অর্ডিনেটর)",
+      roleBn = "মেট্রো কুরিয়ার ও রাইড শেয়ারিং",
+      callGreetingBn = "হ্যালো! নতুন মেট্রো লাইন দিয়ে দিয়াবাড়ি থেকে ঢাকা মেডিকেলে একটা আর্জেন্ট বক্স পাঠাতে হবে, পারবে তো?",
+      storyMissionId = "m_story_riya_metro",
+      accentHex = 0xFF008751,
+    ),
+    PhoneContact(
+      id = "contact_sakib",
+      nameBn = "ক্যাপ্টেন সাকিব",
+      roleBn = "স্পেশাল অপস ও ট্যাক্টিকাল রেইড",
+      callGreetingBn = "এজেন্ট, বাড্ডা ডকইয়ার্ডে গ্যাং ক্যাম্প সক্রিয়! গোপন ফাইল নিয়ে ক্যান্টনমেন্টে ফিরে এসো!",
+      storyMissionId = "m_story_sakib_raid",
+      accentHex = 0xFF38BDF8,
+    ),
+  )
+
+  val gangCamps = listOf(
+    GangCampInfo(
+      id = "gang_chawk",
+      nameBn = "চকবাজার গ্যাং আস্তানা",
+      bossNameBn = "বস কালা জাহাঙ্গীর",
+      x = -108f,
+      z = 152f,
+      guardCount = 3,
+      rewardTaka = 1800,
+      rewardGems = 8,
+      zone = WorldZone.DHAKA,
+    ),
+    GangCampInfo(
+      id = "gang_gabtoli",
+      nameBn = "গাবতলী ট্রাক সিন্ডিকেট",
+      bossNameBn = "বস টাইগার রফিক",
+      x = -302f,
+      z = -135f,
+      guardCount = 4,
+      rewardTaka = 2200,
+      rewardGems = 10,
+      zone = WorldZone.DHAKA,
+    ),
+    GangCampInfo(
+      id = "gang_badda",
+      nameBn = "বাড্ডা ডকইয়ার্ড আস্তানা",
+      bossNameBn = "বস সুলতান ভাই",
+      x = 254f,
+      z = 42f,
+      guardCount = 4,
+      rewardTaka = 2400,
+      rewardGems = 11,
+      zone = WorldZone.DHAKA,
+    ),
+    GangCampInfo(
+      id = "gang_ctg",
+      nameBn = "চট্টগ্রাম পোর্ট মাফিয়া ক্যাম্প",
+      bossNameBn = "ডন সেলিম",
+      x = 495f,
+      z = 340f,
+      guardCount = 5,
+      rewardTaka = 3200,
+      rewardGems = 14,
+      zone = WorldZone.BANDARBAN_SYLHET,
+    ),
+  )
+
+  val stuntRamps = listOf(
+    StuntRampInfo("ramp_manik", "মানিক মিয়া ফ্লাই-র‍্যাম্প", 18f, -20f, 1.57f),
+    StuntRampInfo("ramp_hatirjheel", "হাতিরঝিল ওয়াটার জাম্প", 64f, -20f, 1.57f),
+    StuntRampInfo("ramp_airport", "এয়ারপোর্ট রানওয়ে স্টান্ট", -211f, -210f, 0f),
+    StuntRampInfo("ramp_uttara", "উত্তরা দিয়াবাড়ি র‍্যাম্প", 45f, -238f, 1.57f),
+    StuntRampInfo("ramp_gulshan", "গুলশান–বাড্ডা মেগা র‍্যাম্প", 215f, -45f, 0f),
+    StuntRampInfo("ramp_padma", "মাওয়া এক্সপ্রেস জাম্প", 0f, 256f, 0f, WorldZone.DHAKA),
+    StuntRampInfo("ramp_coxs", "মেরিন ড্রাইভ বিচ র‍্যাম্প", 580f, 845f, 0f, WorldZone.COXS_BAZAR),
+  )
+
+  val raceChallenges = listOf(
+    RaceChallengeDefinition(
+      id = "race_dhaka_sprint",
+      titleBn = "ঢাকা সিটি নাইট স্প্রিন্ট",
+      subtitleBn = "মানিক মিয়া → এয়ারপোর্ট → গুলশান → হাতিরঝিল → ফার্মগেট (৬ চেকপয়েন্ট)",
+      isAerialRings = false,
+      requiredVehicle = null,
+      checkpoints = listOf(
+        RaceCheckpoint(0f, 0f, -20f),
+        RaceCheckpoint(-145f, 0f, -20f),
+        RaceCheckpoint(-145f, 0f, -150f),
+        RaceCheckpoint(120f, 0f, -150f),
+        RaceCheckpoint(215f, 0f, -20f),
+        RaceCheckpoint(130f, 2.6f, -20f),
+        RaceCheckpoint(0f, 0f, 16f),
+      ),
+      timeLimitSec = 125,
+      rewardTaka = 1900,
+      rewardGems = 8,
+      zone = WorldZone.DHAKA,
+    ),
+    RaceChallengeDefinition(
+      id = "race_marine_drive",
+      titleBn = "কক্সবাজার মেরিন ড্রাইভ সুপার রেস",
+      subtitleBn = "সমুদ্র সৈকতের পাশ দিয়ে হাই-স্পিড বাইক/কার রেস",
+      isAerialRings = false,
+      requiredVehicle = null,
+      checkpoints = listOf(
+        RaceCheckpoint(580f, 0f, 720f),
+        RaceCheckpoint(580f, 0f, 820f),
+        RaceCheckpoint(580f, 0f, 920f),
+        RaceCheckpoint(580f, 0f, 1020f),
+        RaceCheckpoint(620f, 0f, 880f),
+      ),
+      timeLimitSec = 100,
+      rewardTaka = 2400,
+      rewardGems = 10,
+      zone = WorldZone.COXS_BAZAR,
+    ),
+    RaceChallengeDefinition(
+      id = "race_aerial_rings",
+      titleBn = "আকাশের গোল্ডেন রিং চ্যালেঞ্জ",
+      subtitleBn = "হেলিকপ্টার বা প্লেন নিয়ে ঢাকার আকাশে ৭টি গোল্ডেন রিং ভেদ করুন!",
+      isAerialRings = true,
+      requiredVehicle = VehicleType.HELICOPTER,
+      checkpoints = listOf(
+        RaceCheckpoint(-160f, 20f, -180f),
+        RaceCheckpoint(-46f, 24f, -138f),
+        RaceCheckpoint(0f, 26f, -80f),
+        RaceCheckpoint(130f, 22f, -20f),
+        RaceCheckpoint(178f, 28f, 60f),
+        RaceCheckpoint(-55f, 22f, 182f),
+        RaceCheckpoint(0f, 26f, 280f),
+      ),
+      timeLimitSec = 135,
+      rewardTaka = 2900,
+      rewardGems = 12,
+      zone = WorldZone.DHAKA,
     ),
   )
 }
