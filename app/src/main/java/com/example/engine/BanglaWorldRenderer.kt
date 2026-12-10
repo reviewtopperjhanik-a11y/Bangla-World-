@@ -47,6 +47,8 @@ data class ParkedVehicle(
   var speed: Float = 0f,
   val maxHp: Float = maxHpForVehicle(type),
   var hp: Float = maxHp,
+  var wheelSpinDeg: Float = 0f,
+  var steerDeg: Float = 0f,
 )
 
 data class SmokeParticle(
@@ -68,6 +70,7 @@ data class AiTrafficAgent(
   var hp: Float = 160f,
   var respawnTimer: Float = 0f,
   var hornPauseTimer: Float = 0f,
+  var wheelSpinDeg: Float = 0f,
 )
 
 data class NpcPedestrian(
@@ -325,6 +328,9 @@ class BanglaWorldRenderer(
   private var loadingGlbHero: CharacterHero? = null
   private val glbLoaderExecutor = Executors.newSingleThreadExecutor()
   private val pendingGlbAsset = AtomicReference<Pair<CharacterHero, GlbPreparedAsset>?>(null)
+  private var sportsCarGlb: GlbStaticModel? = null
+  private var sportsCarLoading: Boolean = false
+  private val pendingSportsCarAsset = AtomicReference<GlbStaticPreparedAsset?>(null)
   private var playerMoveSpeedRatio: Float = 0f
   private var playerCurrentSpeed: Float = 0f
   private var isPlayerAirborne: Boolean = false
@@ -800,6 +806,9 @@ class BanglaWorldRenderer(
     loadedGlbHero = null
     loadingGlbHero = null
     pendingGlbAsset.set(null)
+    sportsCarGlb = null
+    sportsCarLoading = false
+    pendingSportsCarAsset.set(null)
     ensureGlbCharacterReady()
     metroTrainMesh = DynamicMeshFactory.buildMetroTrainMesh()
     grenadeMesh = DynamicMeshFactory.buildGrenadeMesh()
@@ -1394,6 +1403,7 @@ class BanglaWorldRenderer(
       }
       agent.pos.y = DhakaWorldBuilder.getTerrainHeight(agent.pos.x, agent.pos.z)
       worldBuild?.colliderGrid?.pushOutAll(agent.pos, agent.type.collisionRadius * 0.9f)
+      agent.wheelSpinDeg = (agent.wheelSpinDeg + step * 172.7f) % 360f
     }
 
     // 3. Update Animated NPC Pedestrians (patrol + panic flee from horn/gunfire)
@@ -1511,6 +1521,8 @@ class BanglaWorldRenderer(
 
       val turnFactor = if (v.type.isAircraft) 1.4f else if (abs(v.speed) > 0.4f) 1.85f else 0.7f
       v.yawRad -= steerInput * turnFactor * dt
+      v.steerDeg = Math3D.lerp(v.steerDeg, -steerInput * 26f, dt * 8f)
+      v.wheelSpinDeg = (v.wheelSpinDeg + v.speed * dt * 172.7f) % 360f
 
       val totalMove = abs(v.speed) * dt
       val subSteps = ceil((totalMove / 0.45f).toDouble()).toInt().coerceIn(1, 6)
@@ -3016,6 +3028,30 @@ class BanglaWorldRenderer(
 
   private fun ensureGlbCharacterReady() {
     val ctx = context ?: return
+
+    pendingSportsCarAsset.getAndSet(null)?.let { prepared ->
+      sportsCarGlb?.dispose()
+      sportsCarGlb = GlbStaticModel.uploadToGpu(prepared)
+      sportsCarLoading = false
+    }
+    if (sportsCarGlb == null && !sportsCarLoading) {
+      sportsCarLoading = true
+      glbLoaderExecutor.execute {
+        val prepared = GlbStaticModel.prepareFromAsset(
+          context = ctx,
+          assetPath = "vehicles/sports_car.glb",
+          uniformScale = 0.74f,
+          yawOffsetDeg = 0f,
+          groundAlign = true,
+        )
+        if (prepared != null) {
+          pendingSportsCarAsset.set(prepared)
+        } else {
+          sportsCarLoading = false
+        }
+      }
+    }
+
     if (!useGlbCharacter) return
 
     pendingGlbAsset.getAndSet(null)?.let { (hero, prepared) ->
@@ -3159,6 +3195,7 @@ class BanglaWorldRenderer(
 
       GLES20.glUniform1f(texturedShader.uEmissiveLoc, if (isNight) 0.16f else 0.02f)
       for (v in worldVehicles) {
+        if (sportsCarGlb != null && v.type == VehicleType.CAR) continue
         if (Math3D.dist2D(playerPos.x, playerPos.z, v.pos.x, v.pos.z) > cullRange) continue
         val decal = vehicleDecalMeshes[v.type] ?: continue
         Matrix.setIdentityM(modelMatrix, 0)
@@ -3174,6 +3211,7 @@ class BanglaWorldRenderer(
       if (graphicsQuality != GraphicsQuality.LOW) {
         for (agent in aiTraffic) {
           if (agent.respawnTimer > 0f) continue
+          if (sportsCarGlb != null && agent.type == VehicleType.CAR) continue
           if (Math3D.dist2D(playerPos.x, playerPos.z, agent.pos.x, agent.pos.z) > cullRange) continue
           val decal = vehicleDecalMeshes[agent.type] ?: continue
           Matrix.setIdentityM(modelMatrix, 0)
@@ -3211,8 +3249,10 @@ class BanglaWorldRenderer(
       )
     }
 
+    val activeSportsCar = sportsCarGlb
     // Draw Parked/Driven Vehicles
     for (v in worldVehicles) {
+      if (activeSportsCar != null && v.type == VehicleType.CAR) continue
       if (Math3D.dist2D(playerPos.x, playerPos.z, v.pos.x, v.pos.z) > cullRange) continue
       val meshSet = vehicleMeshes[v.type] ?: continue
       drawAt(meshSet.bodyMesh, v.pos.x, v.pos.y, v.pos.z, v.yawRad, emissive = 0f, surfaceMode = 3f)
@@ -3229,11 +3269,68 @@ class BanglaWorldRenderer(
     if (graphicsQuality != GraphicsQuality.LOW) {
       for (agent in aiTraffic) {
         if (agent.respawnTimer > 0f) continue
+        if (activeSportsCar != null && agent.type == VehicleType.CAR) continue
         if (Math3D.dist2D(playerPos.x, playerPos.z, agent.pos.x, agent.pos.z) > cullRange) continue
         vehicleMeshes[agent.type]?.let { meshSet ->
           drawAt(meshSet.bodyMesh, agent.pos.x, agent.pos.y, agent.pos.z, agent.yawRad, emissive = 0f, surfaceMode = 3f)
         }
       }
+    }
+
+    // Draw Textured 3D GLB Sports Cars (parked, player-driven & AI traffic)
+    if (activeSportsCar != null) {
+      GLES20.glUseProgram(texturedShader.programId)
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+      GLES20.glUniform1i(texturedShader.uTextureLoc, 0)
+      GLES20.glUniform3f(texturedShader.uLightDirLoc, lx, ly, lz)
+      GLES20.glUniform3f(texturedShader.uSunColorLoc, sunR, sunG, sunB)
+      GLES20.glUniform3f(texturedShader.uAmbientColorLoc, ambR, ambG, ambB)
+      GLES20.glUniform3f(texturedShader.uFogColorLoc, skyR, skyG, skyB)
+      GLES20.glUniform1f(texturedShader.uFogDensityLoc, activeFogDensity)
+
+      val carBaseEmissive = if (isNight) 0.05f else 0.0f
+      val carLightEmissive = if (isNight) 0.72f else 0.14f
+
+      for (v in worldVehicles) {
+        if (v.type != VehicleType.CAR) continue
+        if (Math3D.dist2D(playerPos.x, playerPos.z, v.pos.x, v.pos.z) > cullRange) continue
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, v.pos.x, v.pos.y, v.pos.z)
+        if (abs(v.yawRad) > 0.0001f) {
+          Matrix.rotateM(modelMatrix, 0, Math.toDegrees(v.yawRad.toDouble()).toFloat(), 0f, 1f, 0f)
+        }
+        activeSportsCar.draw(
+          shader = texturedShader,
+          baseModelMatrix = modelMatrix,
+          vpMatrix = vpMatrix,
+          baseEmissive = carBaseEmissive,
+          lightEmissive = carLightEmissive,
+          wheelSpinDeg = v.wheelSpinDeg,
+          frontSteerDeg = v.steerDeg,
+        )
+      }
+      if (graphicsQuality != GraphicsQuality.LOW) {
+        for (agent in aiTraffic) {
+          if (agent.respawnTimer > 0f || agent.type != VehicleType.CAR) continue
+          if (Math3D.dist2D(playerPos.x, playerPos.z, agent.pos.x, agent.pos.z) > cullRange) continue
+          Matrix.setIdentityM(modelMatrix, 0)
+          Matrix.translateM(modelMatrix, 0, agent.pos.x, agent.pos.y, agent.pos.z)
+          if (abs(agent.yawRad) > 0.0001f) {
+            Matrix.rotateM(modelMatrix, 0, Math.toDegrees(agent.yawRad.toDouble()).toFloat(), 0f, 1f, 0f)
+          }
+          activeSportsCar.draw(
+            shader = texturedShader,
+            baseModelMatrix = modelMatrix,
+            vpMatrix = vpMatrix,
+            baseEmissive = carBaseEmissive,
+            lightEmissive = carLightEmissive,
+            wheelSpinDeg = agent.wheelSpinDeg,
+            frontSteerDeg = 0f,
+          )
+        }
+      }
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+      GLES20.glUseProgram(shader.programId)
     }
 
     // Draw Animated City Pedestrians
